@@ -10,6 +10,7 @@ import {
 } from "../../actions/documentActions";
 import { store } from "../../services/StoreService";
 import { pageFlagTypes } from "../../constants/enum";
+import { errorToast } from "../../helper/helper"
 
 export const fetchDocuments = (
   foiministryrequestid: number,
@@ -188,10 +189,12 @@ export const saveAnnotation = (
         }
         callback(res.data);
       } else {
+        errorToast("Error while saving an annotation");
         throw new Error(`Error while saving an annotation`);
       }
     })
     .catch((error: any) => {
+      errorToast("Error in saving an annotation");
       errorCallback("Error in saving an annotation");
     });
 };
@@ -215,6 +218,7 @@ export const deleteAnnotation = (
       }
     })
     .catch((error: any) => {
+      errorToast("Error in deleting annotations");
       errorCallback("Error in deleting annotations");
     });
 };
@@ -233,10 +237,12 @@ export const createOipcLayer = (
         store.dispatch(incrementLayerCount(oipcLayerId) as any);
         if (callback) callback(res.data);
       } else {
+        errorToast("Error while copying annotations to OIPC layer");
         throw new Error(`Error while copying annotations to OIPC layer`);
       }
     })
     .catch((error: any) => {
+      errorToast("Error while copying annotations to OIPC layer");
       if (errorCallback) {
         errorCallback("Error while copying annotations to OIPC layer");
       } else {
@@ -259,10 +265,12 @@ export const deleteRedaction = (
       if (res.data) {
         callback(res.data);
       } else {
+        errorToast("Error while deleting redactions");
         throw new Error(`Error while deleting redactions for (requestid# ${requestid}, redactionlayerid ${redactionlayerid})`);
       }
     })
     .catch((error: any) => {
+      errorToast("Error in deleting redactions");
       errorCallback("Error in deleting redactions");
     });
 };
@@ -332,10 +340,12 @@ export const savePageFlag = (
       if (res.data) {
         callback(res.data, flagid);
       } else {
+        errorToast("Error while saving page flag");
         throw new Error(`Error while saving page flag for requestid ${foiministryrquestid}`);
       }
     })
     .catch((error: any) => {
+      errorToast("Error in saving page flag");
       errorCallback("Error in saving an page flag");
     });
 };
@@ -491,10 +501,12 @@ export const deleteDocumentPages = (
       if (res.data) {
         callback(res.data);
       } else {
+        errorToast("Error while deleting document pages");
         throw new Error(`Error while deleting document pages for (requestid# ${requestid})`);
       }
     })
     .catch((error: any) => {
+      errorToast("Error in deleting document pages");
       errorCallback("Error in deleting document pages");
     });
 };
@@ -565,10 +577,12 @@ export const editPersonalAttributes = (
       if (res.data) {
         callback(res.data);
       } else {
+        errorToast("Error while editing personal attributes");
         throw new Error(`Error while editing personal attributes for requestid ${foiministryrquestid}`);
       }
     })
     .catch((error: any) => {
+      errorToast("Error in editing personal attributes");
       errorCallback("Error in editing personal attributes");
     });
 };
