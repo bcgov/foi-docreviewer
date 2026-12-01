@@ -290,12 +290,40 @@ jobs:
 
           IMAGE="$REGISTRY/$NAMESPACE/${{ matrix.image }}:${{ env.IMAGE_TAG }}"
 
-          if [ -n "$CALLER_REF" ] && docker manifest inspect "$IMAGE" > /dev/null 2>&1; then
-            echo "${{ matrix.image }}:${{ env.IMAGE_TAG }} is already published; reusing it."
-            echo "exists=true" >> "$GITHUB_OUTPUT"
-          else
+          if [ -z "$CALLER_REF" ]; then
             echo "exists=false" >> "$GITHUB_OUTPUT"
+            exit 0
           fi
+
+          # Fail closed: build only when the registry explicitly answers that
+          # the tag is absent. A timeout, 5xx or auth error is retried, and if
+          # the answer is still unknown the job stops rather than risk
+          # overwriting a published, validated image.
+          MAX_RETRIES=5
+
+          for attempt in $(seq 1 $MAX_RETRIES)
+          do
+            if OUTPUT=$(docker manifest inspect "$IMAGE" 2>&1); then
+              echo "${{ matrix.image }}:${{ env.IMAGE_TAG }} is already published; reusing it."
+              echo "exists=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+
+            if grep -qiE "no such manifest|manifest unknown|name unknown" <<< "$OUTPUT"; then
+              echo "${{ matrix.image }}:${{ env.IMAGE_TAG }} is not published; building it."
+              echo "exists=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+
+            echo "Registry lookup attempt ${attempt}/${MAX_RETRIES} failed: ${OUTPUT}"
+
+            if [ "$attempt" -lt "$MAX_RETRIES" ]; then
+              sleep $((15 * 2 ** (attempt - 1)))
+            fi
+          done
+
+          echo "::error::Could not tell whether ${{ matrix.image }}:${{ env.IMAGE_TAG }} is already published. Not building, so a published image cannot be overwritten. Re-run when the registry is reachable."
+          exit 1
 
 
 
