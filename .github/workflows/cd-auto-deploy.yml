@@ -400,6 +400,27 @@ jobs:
             oc get pods --no-headers 2>/dev/null | grep "^${{ matrix.name }}-" || true
             exit 1
           fi
+
+          # rollout status follows the latest revision, which may belong to
+          # another CD run that updated this Deployment meanwhile. Confirm the
+          # image and a completed rollout together in one fresh snapshot.
+          # Fields are "|"-separated: status counts are omitted while zero, and
+          # whitespace splitting would shift the remaining values.
+          IFS='|' read -r IMAGE_NOW GEN OBSERVED REPLICAS UPDATED AVAILABLE <<< "$(oc get "${DEPLOYMENT}" -o jsonpath='{.spec.template.spec.containers[0].image}|{.metadata.generation}|{.status.observedGeneration}|{.spec.replicas}|{.status.updatedReplicas}|{.status.availableReplicas}')"
+
+          if [[ "${IMAGE_NOW}" != *":${EXPECTED_TAG}" ]]; then
+            echo "::error::${DEPLOYMENT} now runs ${IMAGE_NOW}: another deployment superseded image tag ${EXPECTED_TAG} before it could be validated."
+            exit 1
+          fi
+
+          if [[ "${OBSERVED:-0}" -lt "${GEN}" \
+             || "${UPDATED:-0}" -ne "${REPLICAS:-1}" \
+             || "${AVAILABLE:-0}" -ne "${REPLICAS:-1}" ]]; then
+            echo "::error::${DEPLOYMENT} rollout of ${EXPECTED_TAG} is not complete (generation ${GEN}, observed ${OBSERVED:-none}, replicas ${REPLICAS}, updated ${UPDATED:-0}, available ${AVAILABLE:-0})."
+            exit 1
+          fi
+
+          echo "Rollout of ${EXPECTED_TAG} complete: ${AVAILABLE}/${REPLICAS} available."
       # Adds deployment result back to the PR.
   comment-pr:
 

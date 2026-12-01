@@ -274,7 +274,33 @@ jobs:
           echo "Unable to authenticate with OpenShift registry after ${MAX_RETRIES} attempts"
           exit 1
 
+      # CD tags are immutable: a re-run must deploy the image that was
+      # already built and validated for this merge, not a fresh rebuild
+      # under the same tag (builds are not reproducible, and prod-release
+      # promotes whatever the tag points to). PR preview tags are still
+      # rebuilt on every push.
+      - name: Check for an already published CD image
+        id: published
+        shell: bash
+        env:
+          REGISTRY: ${{ secrets.PUBLIC_IMAGE_REPOSITORY }}
+          NAMESPACE: ${{ secrets.OPENSHIFT_TOOLS_NAMESPACE }}
+          CALLER_REF: ${{ inputs.ref }}
+        run: |
+
+          IMAGE="$REGISTRY/$NAMESPACE/${{ matrix.image }}:${{ env.IMAGE_TAG }}"
+
+          if [ -n "$CALLER_REF" ] && docker manifest inspect "$IMAGE" > /dev/null 2>&1; then
+            echo "${{ matrix.image }}:${{ env.IMAGE_TAG }} is already published; reusing it."
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
+
+
       - name: Build container image
+        if: steps.published.outputs.exists != 'true'
         working-directory: ./${{ matrix.path }}
         env:
           REGISTRY: ${{ secrets.PUBLIC_IMAGE_REPOSITORY }}
@@ -290,6 +316,7 @@ jobs:
 
 
       - name: Push container image
+        if: steps.published.outputs.exists != 'true'
         shell: bash
         env:
           REGISTRY: ${{ secrets.PUBLIC_IMAGE_REPOSITORY }}
