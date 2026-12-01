@@ -85,6 +85,11 @@ jobs:
       - name: Generate service build matrix
         id: generate-matrix
         shell: bash
+        # Inputs reach the script as environment variables, never as
+        # interpolated text, so their content cannot become shell code.
+        env:
+          CALLER_REF: ${{ inputs.ref }}
+          CALLER_MATRIX: ${{ inputs.matrix }}
         run: |
 
           CONFIG_FILE=".github/configuration/service-catalog.yaml"
@@ -92,9 +97,10 @@ jobs:
           #
           # Called by CD: the caller already chose the services.
           #
-          if [ -n "${{ inputs.ref }}" ]; then
+          if [ -n "$CALLER_REF" ]; then
 
-            BUILD_MATRIX='${{ inputs.matrix }}'
+            # Re-serialise through jq: anything that is not JSON fails here.
+            BUILD_MATRIX=$(jq -c . <<< "$CALLER_MATRIX")
 
           #
           # Manual execution:
