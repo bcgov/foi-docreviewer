@@ -170,8 +170,10 @@ const getFullnameTeamList = () => {
 };
 
 
-const errorToast = (errorMessage: any) => {
+// toastId: errors sharing an id show one toast instead of stacking (e.g. several saves failing in a row).
+const errorToast = (errorMessage: any, toastId?: string) => {
   return toast.error(errorMessage, {
+    toastId,
     position: "top-right",
     autoClose: 3000,
     hideProgressBar: true,
