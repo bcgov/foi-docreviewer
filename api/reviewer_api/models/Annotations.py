@@ -254,43 +254,39 @@ class Annotation(db.Model):
             db.session.close()
 
 
+    # --- save path -------------------------------------------------------------------------------------------------
+    # saveannotations and the helpers below run in the caller's transaction: they do not commit or close the
+    # session, and they let database errors propagate. annotationservice.saveannotation commits once, after the
+    # annotations, their sections and the replaced annotations are all written, or rolls everything back.
+
     @classmethod
     def __getannotationkey(cls, _annotationname, _redactionlayerid):
-        try:
-            return (
-                db.session.query(Annotation.annotationid, Annotation.version)
-                .filter(and_(Annotation.annotationname == _annotationname, Annotation.redactionlayerid == _redactionlayerid))
-                .order_by(Annotation.version.desc())
-                .first()
-            )
-        except Exception as ex:
-            logging.error(ex)
-        finally:
-            db.session.close()
+        return (
+            db.session.query(Annotation.annotationid, Annotation.version)
+            .filter(and_(Annotation.annotationname == _annotationname, Annotation.redactionlayerid == _redactionlayerid))
+            .order_by(Annotation.version.desc())
+            .first()
+        )
 
     @classmethod
     def __getbulkannotationkey(cls, _annotationnames, _redactionlayerid):
         apks = {}
-        try:
-            sql = """select distinct on (annotationname)  "annotationname", "version", annotationid  
-               from "Annotations"  where annotationname IN :annotationnames and redactionlayerid = :redactionlayerid
-               order by annotationname, version desc;"""
-            rs = db.session.execute(
-                text(sql), {"annotationnames": tuple(_annotationnames), "redactionlayerid": _redactionlayerid}
-            )
-            for row in rs:
-                apks[row._mapping["annotationname"]] = {
-                    "annotationid": row._mapping["annotationid"],
-                    "version": row._mapping["version"],
-                }
-        except Exception as ex:
-            logging.error(ex)
-        finally:
-            db.session.close()
+        sql = """select distinct on (annotationname)  "annotationname", "version", annotationid  
+           from "Annotations"  where annotationname IN :annotationnames and redactionlayerid = :redactionlayerid
+           order by annotationname, version desc;"""
+        rs = db.session.execute(
+            text(sql), {"annotationnames": tuple(_annotationnames), "redactionlayerid": _redactionlayerid}
+        )
+        for row in rs:
+            apks[row._mapping["annotationname"]] = {
+                "annotationid": row._mapping["annotationid"],
+                "version": row._mapping["version"],
+            }
         return apks
 
     @classmethod
     def saveannotations(cls, annots, redactionlayerid, userinfo) -> DefaultMethodResult:
+        """Stages the annotations in the caller's transaction (no commit). Raises on database errors."""
         begin, size, limit = getbatchconfig()
         if len(annots) > 0 and len(annots) < begin:
             return cls.__chunksaveannotations(annots, redactionlayerid, userinfo)
@@ -339,43 +335,26 @@ class Annotation(db.Model):
         cls, annots, redactionlayerid, userinfo
     ) -> DefaultMethodResult:
         successannots = []
-        failedannots = []
-        try:
-            for annot in annots:
-                resp = cls.__saveannotation(annot, redactionlayerid, userinfo)
-                if resp is not None and resp.success == True:
-                    successannots.append(annot["name"])
-                else:
-                    failedannots.append(annot["name"])
-            if len(failedannots) < 1:
-                return DefaultMethodResult(
-                    True, "Annotations added", ",".join(successannots)
-                )
-            else:
-                return DefaultMethodResult(
-                    True, "Annotations failed", ",".join(failedannots)
-                )
-        except Exception as ex:
-            logging.error(ex)
+        for annot in annots:
+            resp = cls.__saveannotation(annot, redactionlayerid, userinfo)
+            if resp is None or resp.success != True:
+                return DefaultMethodResult(False, "Annotations failed", annot["name"])
+            successannots.append(annot["name"])
+        return DefaultMethodResult(True, "Annotations added", ",".join(successannots))
 
     @classmethod
     def __bulksaveannotations(
         cls, annots, redactionlayerid, userinfo, size=100
     ) -> DefaultMethodResult:
         idxannots = []
-        try:
-            wkannots = split(annots, size)
-            for wkannot in wkannots:
-                annotnames = [d["name"] for d in wkannot]
-                _pkvannots = cls.__getbulkannotationkey(annotnames, redactionlayerid)
-                cls.__bulknewannotations(
-                    wkannot, _pkvannots, redactionlayerid, userinfo
-                )
-                cls.__bulkarchiveannotation(annotnames, redactionlayerid, userinfo)
-                idxannots.extend(annotnames)
-            return DefaultMethodResult(True, "Annotations added", ",".join(idxannots))
-        except Exception as ex:
-            logging.error(ex)
+        for wkannot in split(annots, size):
+            annotnames = [d["name"] for d in wkannot]
+            _pkvannots = cls.__getbulkannotationkey(annotnames, redactionlayerid)
+            # Raises if the insert fails, so the archive below never runs for rows that were not inserted.
+            cls.__bulknewannotations(wkannot, _pkvannots, redactionlayerid, userinfo)
+            cls.__bulkarchiveannotation(annotnames, redactionlayerid, userinfo)
+            idxannots.extend(annotnames)
+        return DefaultMethodResult(True, "Annotations added", ",".join(idxannots))
 
     @classmethod
     def __saveannotation(cls, annot, redactionlayerid, userinfo) -> DefaultMethodResult:
@@ -389,107 +368,89 @@ class Annotation(db.Model):
 
     @classmethod
     def __newannotation(cls, annot, redactionlayerid, userinfo) -> DefaultMethodResult:
-        try:
-            values = [
-                _build_annotation_values(
+        values = [
+            _build_annotation_values(
+                annot,
+                redactionlayerid,
+                userinfo,
+                version=1,
+                documentversion=1,
+            )
+        ]
+        insertstmt = insert(Annotation).values(values)
+        upsertstmt = insertstmt.on_conflict_do_update(
+            index_elements=[
+                Annotation.annotationname,
+                Annotation.version,
+                Annotation.redactionlayerid,
+            ],
+            set_={
+                "isactive": False,
+                "updatedby": userinfo,
+                "updated_at": datetime.now(),
+            },
+        ).returning(
+            Annotation.isactive, Annotation.annotationid, Annotation.version
+        )
+        annotproxy = db.session.execute(upsertstmt)
+        result = [dict(row._mapping) for row in annotproxy]
+        if len(result) > 0:
+            idxannot = result[0]
+            if idxannot["isactive"] == False:
+                return cls.__updateannotation(
                     annot,
                     redactionlayerid,
                     userinfo,
-                    version=1,
-                    documentversion=1,
+                    idxannot["annotationid"],
+                    idxannot["version"],
                 )
-            ]
-            insertstmt = insert(Annotation).values(values)
-            upsertstmt = insertstmt.on_conflict_do_update(
-                index_elements=[
-                    Annotation.annotationname,
-                    Annotation.version,
-                    Annotation.redactionlayerid,
-                ],
-                set_={
-                    "isactive": False,
-                    "updatedby": userinfo,
-                    "updated_at": datetime.now(),
-                },
-            ).returning(
-                Annotation.isactive, Annotation.annotationid, Annotation.version
-            )
-            annotproxy = db.session.execute(upsertstmt)
-            result = [dict(row._mapping) for row in annotproxy]
-            db.session.commit()
-            if len(result) > 0:
-                idxannot = result[0]
-                if idxannot["isactive"] == False:
-                    return cls.__updateannotation(
-                        annot,
-                        redactionlayerid,
-                        userinfo,
-                        idxannot["annotationid"],
-                        idxannot["version"],
-                    )
-            return DefaultMethodResult(True, "Annotation added", annot["name"])
-        except Exception as ex:
-            logging.error(ex)
-        finally:
-            db.session.close()
+        return DefaultMethodResult(True, "Annotation added", annot["name"])
 
     @classmethod
     def __bulknewannotations(cls, annots, _pkvannots, redactionlayerid, userinfo):
         datalist = []
         idxannots = []
-        try:
-            for annot in annots:
-                pkkey = (
-                    _pkvannots[annot["name"]] if _pkvannots not in (None, {}) else None
+        _pkvannots = _pkvannots or {}
+        for annot in annots:
+            # Only annotations already in the database have a key; new ones start at version 1.
+            pkkey = _pkvannots.get(annot["name"])
+            datalist.append(
+                _build_annotation_values(
+                    annot,
+                    redactionlayerid,
+                    userinfo,
+                    version=pkkey["version"] + 1 if pkkey is not None and "version" in pkkey else 1,
+                    documentversion=1,
+                    annotationid=pkkey["annotationid"] if pkkey is not None and "annotationid" in pkkey else None,
                 )
-                datalist.append(
-                    _build_annotation_values(
-                        annot,
-                        redactionlayerid,
-                        userinfo,
-                        version=pkkey["version"] + 1 if pkkey is not None and "version" in pkkey else 1,
-                        documentversion=1,
-                        annotationid=pkkey["annotationid"] if pkkey is not None and "annotationid" in pkkey else None,
-                    )
-                )
-                idxannots.append(annot["name"])
-            db.session.bulk_insert_mappings(Annotation, datalist)
-            db.session.commit()
-            return idxannots
-        except Exception as ex:
-            logging.error(ex)
-        finally:
-            db.session.close()
+            )
+            idxannots.append(annot["name"])
+        db.session.bulk_insert_mappings(Annotation, datalist)
+        return idxannots
 
     @classmethod
     def __updateannotation(
         cls, annot, redactionlayerid, userinfo, id=None, version=None
     ) -> DefaultMethodResult:
-        try:
-            if id is None or version is None:
-                return DefaultMethodResult(
-                    True, "Unable to Save Annotation", annot["name"]
-                )
-            values = [
-                _build_annotation_values(
-                    annot,
-                    redactionlayerid,
-                    userinfo,
-                    version=version + 1,
-                    documentversion=annot["docversion"],
-                    annotationid=id,
-                )
-            ]
-            insertstmt = insert(Annotation).values(values)
-            annotstmt = insertstmt.on_conflict_do_nothing()
-            db.session.execute(annotstmt)
-            db.session.commit()
-            cls.__archiveannotation(annot["name"], redactionlayerid, userinfo)
-            return DefaultMethodResult(True, "Annotation updated", annot["name"])
-        except Exception as ex:
-            logging.error(ex)
-        finally:
-            db.session.close()
+        if id is None or version is None:
+            return DefaultMethodResult(
+                False, "Unable to Save Annotation", annot["name"]
+            )
+        values = [
+            _build_annotation_values(
+                annot,
+                redactionlayerid,
+                userinfo,
+                version=version + 1,
+                documentversion=annot["docversion"],
+                annotationid=id,
+            )
+        ]
+        insertstmt = insert(Annotation).values(values)
+        annotstmt = insertstmt.on_conflict_do_nothing()
+        db.session.execute(annotstmt)
+        cls.__archiveannotation(annot["name"], redactionlayerid, userinfo)
+        return DefaultMethodResult(True, "Annotation updated", annot["name"])
 
     @classmethod
     def __archiveannotation(
@@ -503,58 +464,47 @@ class Annotation(db.Model):
     def __bulkarchiveannotation(
         cls, idxannots, redactionlayerid, userinfo
     ) -> DefaultMethodResult:
-        try:
-            sql = """update "Annotations" a set isactive  = false, updatedby = :userinfo, updated_at=now() 
-                    from (select distinct on (annotationname)  "annotationname", "version", annotationid  
-                    from "Annotations"  where annotationname in :idxannots 
-                    and redactionlayerid = :redactionlayerid
-                    order by annotationname, version desc) as b  
-                    where a.annotationname = b.annotationname
-                    and a."version" < b.version
-                    and a.redactionlayerid = :redactionlayerid
-                    and a.isactive = True"""
-            db.session.execute(
-                text(sql),
-                {
-                    "idxannots": tuple(idxannots),
-                    "userinfo": json.dumps(userinfo),
-                    "redactionlayerid": redactionlayerid,
-                },
-            )
-            db.session.commit()
-            return DefaultMethodResult(
-                True, "Annotations are updated", ",".join(idxannots)
-            )
-        except Exception as ex:
-            logging.error(ex)
-        finally:
-            db.session.close()
+        sql = """update "Annotations" a set isactive  = false, updatedby = :userinfo, updated_at=now() 
+                from (select distinct on (annotationname)  "annotationname", "version", annotationid  
+                from "Annotations"  where annotationname in :idxannots 
+                and redactionlayerid = :redactionlayerid
+                order by annotationname, version desc) as b  
+                where a.annotationname = b.annotationname
+                and a."version" < b.version
+                and a.redactionlayerid = :redactionlayerid
+                and a.isactive = True"""
+        db.session.execute(
+            text(sql),
+            {
+                "idxannots": tuple(idxannots),
+                "userinfo": json.dumps(userinfo),
+                "redactionlayerid": redactionlayerid,
+            },
+        )
+        return DefaultMethodResult(
+            True, "Annotations are updated", ",".join(idxannots)
+        )
 
     @classmethod
     def bulkdeleteannotations(
         cls, idxannots, redactionlayerid, userinfo
     ) -> DefaultMethodResult:
-        try:
-            sql = """update "Annotations" a set isactive  = false, updatedby = :userinfo, updated_at=now()                      
-                    where a.annotationname in :idxannots
-                    and a.redactionlayerid = :redactionlayerid
-                    and a.isactive = True"""
-            db.session.execute(
-                text(sql),
-                {
-                    "idxannots": tuple(idxannots),
-                    "userinfo": json.dumps(userinfo),
-                    "redactionlayerid": redactionlayerid,
-                },
-            )
-            db.session.commit()
-            return DefaultMethodResult(
-                True, "Annotations are deleted", ",".join(idxannots)
-            )
-        except Exception as ex:
-            logging.error(ex)
-        finally:
-            db.session.close()
+        """Deactivates the annotations in the caller's transaction (no commit). Raises on database errors."""
+        sql = """update "Annotations" a set isactive  = false, updatedby = :userinfo, updated_at=now()                      
+                where a.annotationname in :idxannots
+                and a.redactionlayerid = :redactionlayerid
+                and a.isactive = True"""
+        db.session.execute(
+            text(sql),
+            {
+                "idxannots": tuple(idxannots),
+                "userinfo": json.dumps(userinfo),
+                "redactionlayerid": redactionlayerid,
+            },
+        )
+        return DefaultMethodResult(
+            True, "Annotations are deleted", ",".join(idxannots)
+        )
 
     @classmethod
     def deletedocumentannotations(

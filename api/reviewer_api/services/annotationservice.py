@@ -11,8 +11,10 @@ from reviewer_api.schemas.annotationrequest import SectionAnnotationSchema
 from reviewer_api.models.default_method_result import DefaultMethodResult
 
 from reviewer_api.services.redactionlayerservice import redactionlayerservice
+from reviewer_api.models.db import db
 
 
+import logging
 import os
 import maya
 import json
@@ -114,12 +116,23 @@ class annotationservice:
 
 
     def saveannotation(self, annotationschema, userinfo):
+        """Saves the annotations, their sections and the replaced (existingId) deletes in one transaction.
+
+        Nothing is committed unless every step succeeds: a failed annotation or section save rolls back the
+        whole request, so annotations being replaced are never deleted without their replacements.
+        """
         annots = self.__extractannotfromxml(annotationschema["xml"])
         _redactionlayerid = self.__getredactionlayerid(annotationschema)
         if len(annots) < 1:
             return DefaultMethodResult(True, "No valid Annotations found", -1)
-        resp = Annotation.saveannotations(annots, _redactionlayerid, userinfo)
-        if resp.success == True:
+        names = ",".join(annot["name"] for annot in annots)
+        try:
+            resp = Annotation.saveannotations(annots, _redactionlayerid, userinfo)
+            if resp is None or resp.success != True:
+                db.session.rollback()
+                return DefaultMethodResult(
+                    False, "Failed to save Annotation", resp.identifier if resp else names
+                )
             if "sections" in annotationschema:
                 sectionresponse = AnnotationSection.savesections(
                     annots,
@@ -127,26 +140,39 @@ class annotationservice:
                     annotationschema["sections"]["foiministryrequestid"],
                     userinfo,
                 )
-                if not sectionresponse:
+                if sectionresponse is None or sectionresponse.success != True:
+                    db.session.rollback()
                     return DefaultMethodResult(
                         False, "Failed to save Annotation Section", resp.identifier
                     )
-        else:
-            return DefaultMethodResult(
-                False, "Failed to save Annotation", resp.identifier
-            )
-        # Collect all existing IDS
-        delete_annots = [
-            item["existingid"] for item in annots if item["existingid"] is not None
-        ]
-        if len(delete_annots) > 0:
-            self.__deleteannotations(delete_annots, _redactionlayerid, userinfo)
+            # Annotations replaced by this save are deleted only once their replacements are written.
+            delete_annots = [
+                item["existingid"] for item in annots if item["existingid"] is not None
+            ]
+            if len(delete_annots) > 0:
+                self.__deleteannotations(delete_annots, _redactionlayerid, userinfo)
+            db.session.commit()
+        except Exception:
+            logging.exception("Failed to save annotations %s", names)
+            db.session.rollback()
+            return DefaultMethodResult(False, "Failed to save Annotation", names)
+        finally:
+            db.session.close()
         return DefaultMethodResult(
             True, "Annotation successfully saved", resp.identifier
         )
 
     def deactivateannotation(self, annotationnames, redactionlayerid, userinfo):
-        return self.__deleteannotations(annotationnames, redactionlayerid, userinfo)
+        try:
+            resp = self.__deleteannotations(annotationnames, redactionlayerid, userinfo)
+            db.session.commit()
+            return resp
+        except Exception:
+            logging.exception("Failed to deactivate annotations")
+            db.session.rollback()
+            return DefaultMethodResult(False, "Failed to deactivate Annotation", -1)
+        finally:
+            db.session.close()
     
     async def deactivatedocumentannotations(self, documentids, userinfo):
         return Annotation.deletedocumentannotations(documentids, userinfo)

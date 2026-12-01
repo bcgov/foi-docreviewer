@@ -31,39 +31,33 @@ class AnnotationSection(db.Model):
     redactionlayerid = db.Column(db.Integer, db.ForeignKey("RedactionLayers.redactionlayerid")
     )
 
+    # --- save path -------------------------------------------------------------------------------------------------
+    # savesections and the helpers below run in the caller's transaction: they do not commit or close the session,
+    # and they let database errors propagate. annotationservice.saveannotation owns the commit or rollback.
+
     @classmethod
     def __getsectionkey(cls, _annotationname, _redactionlayerid):
-        try:
-            return (
-                db.session.query(AnnotationSection.id, AnnotationSection.version)
-                .filter(and_(AnnotationSection.annotationname == _annotationname, AnnotationSection.redactionlayerid == _redactionlayerid))
-                .order_by(AnnotationSection.version.desc())
-                .first()
-            )
-        except Exception as ex:
-            logging.error(ex)
-        finally:
-            db.session.close()
+        return (
+            db.session.query(AnnotationSection.id, AnnotationSection.version)
+            .filter(and_(AnnotationSection.annotationname == _annotationname, AnnotationSection.redactionlayerid == _redactionlayerid))
+            .order_by(AnnotationSection.version.desc())
+            .first()
+        )
 
     @classmethod
     def __getbulksectionkey(cls, _annotationnames, _redactionlayerid):
         apks = {}
-        try:
-            sql = """select distinct on (annotationname)  "annotationname", "version", id  
-               from "AnnotationSections" as2 where annotationname IN :annotationnames and redactionlayerid = :redactionlayerid
-               order by annotationname, version desc;"""
-            rs = db.session.execute(
-                text(sql), {"annotationnames": tuple(_annotationnames), "redactionlayerid": _redactionlayerid}
-            )
-            for row in rs:
-                apks[row._mapping["annotationname"]] = {
-                    "id": row._mapping["id"],
-                    "version": row._mapping["version"],
-                }
-        except Exception as ex:
-            logging.error(ex)
-        finally:
-            db.session.close()
+        sql = """select distinct on (annotationname)  "annotationname", "version", id  
+           from "AnnotationSections" as2 where annotationname IN :annotationnames and redactionlayerid = :redactionlayerid
+           order by annotationname, version desc;"""
+        rs = db.session.execute(
+            text(sql), {"annotationnames": tuple(_annotationnames), "redactionlayerid": _redactionlayerid}
+        )
+        for row in rs:
+            apks[row._mapping["annotationname"]] = {
+                "id": row._mapping["id"],
+                "version": row._mapping["version"],
+            }
         return apks
 
     @classmethod
@@ -93,6 +87,7 @@ class AnnotationSection(db.Model):
     def savesections(
         cls, annots, redactionlayerid, _foiministryrequestid, userinfo
     ) -> DefaultMethodResult:
+        """Stages the sections in the caller's transaction (no commit). Raises on database errors."""
         begin, size, limit = getbatchconfig()
         if len(annots) > 0 and len(annots) < begin:
             return cls.__chunksavesections(annots, redactionlayerid, _foiministryrequestid, userinfo)
@@ -106,45 +101,30 @@ class AnnotationSection(db.Model):
         cls, annots, redactionlayerid, _foiministryrequestid, userinfo
     ) -> DefaultMethodResult:
         successections = []
-        failedsections = []
-        try:
-            for annot in annots:
-                resp = cls.__savesection(annot, redactionlayerid, _foiministryrequestid, userinfo)
-                if resp.success == True:
-                    successections.append(annot["name"])
-                else:
-                    failedsections.append(annot["name"])
-            if len(failedsections) < 1:
-                return DefaultMethodResult(
-                    True, "Annotation sections are added", ",".join(successections)
-                )
-            else:
-                return DefaultMethodResult(
-                    True, "Annotation sections are failed", ",".join(failedsections)
-                )
-        except Exception as ex:
-            logging.error(ex)
-        finally:
-            db.session.close()
+        for annot in annots:
+            resp = cls.__savesection(annot, redactionlayerid, _foiministryrequestid, userinfo)
+            if resp is None or resp.success != True:
+                return DefaultMethodResult(False, "Annotation sections are failed", annot["name"])
+            successections.append(annot["name"])
+        return DefaultMethodResult(
+            True, "Annotation sections are added", ",".join(successections)
+        )
 
     @classmethod
     def __bulksavesections(
         cls, annots, redactionlayerid, _foiministryrequestid, userinfo, size=100
     ) -> DefaultMethodResult:
         idxannots = []
-        try:
-            wkannots = split(annots, size)
-            for wkannot in wkannots:
-                annotnames = [d["name"] for d in wkannot]
-                _pkvsections = cls.__getbulksectionkey(annotnames, redactionlayerid)
-                cls.__bulknewsections(
-                    wkannot, _pkvsections, redactionlayerid, _foiministryrequestid, userinfo
-                )
-                cls.__bulkarchivesections(annotnames, redactionlayerid, userinfo)
-                idxannots.extend(annotnames)
-            return DefaultMethodResult(True, "Annotations added", ",".join(idxannots))
-        except Exception as ex:
-            logging.error(ex)
+        for wkannot in split(annots, size):
+            annotnames = [d["name"] for d in wkannot]
+            _pkvsections = cls.__getbulksectionkey(annotnames, redactionlayerid)
+            # Raises if the insert fails, so the archive below never runs for rows that were not inserted.
+            cls.__bulknewsections(
+                wkannot, _pkvsections, redactionlayerid, _foiministryrequestid, userinfo
+            )
+            cls.__bulkarchivesections(annotnames, redactionlayerid, userinfo)
+            idxannots.extend(annotnames)
+        return DefaultMethodResult(True, "Annotations added", ",".join(idxannots))
 
     @classmethod
     def __savesection(
@@ -162,120 +142,102 @@ class AnnotationSection(db.Model):
     def __newsection(
         cls, annot, redactionlayerid, _foiministryrequestid, userinfo
     ) -> DefaultMethodResult:
-        try:
-            values = [
-                {
-                    "annotationname": annot["name"],
-                    "foiministryrequestid": _foiministryrequestid,
-                    "section": annot["sectionsschema"],
-                    "version": 1,
-                    "createdby": userinfo,
-                    "isactive": True,
-                    "redactionlayerid": redactionlayerid,
-                }
-            ]
-            insertstmt = insert(AnnotationSection).values(values)
-            upsertstmt = insertstmt.on_conflict_do_update(
-                index_elements=[
-                    AnnotationSection.annotationname,
-                    AnnotationSection.version,
-                    AnnotationSection.redactionlayerid
-                ],
-                set_={
-                    "isactive": False,
-                    "updatedby": userinfo,
-                    "updated_at": datetime.now(),
-                },
-            ).returning(
-                AnnotationSection.isactive,
-                AnnotationSection.id,
+        values = [
+            {
+                "annotationname": annot["name"],
+                "foiministryrequestid": _foiministryrequestid,
+                "section": annot["sectionsschema"],
+                "version": 1,
+                "createdby": userinfo,
+                "isactive": True,
+                "redactionlayerid": redactionlayerid,
+            }
+        ]
+        insertstmt = insert(AnnotationSection).values(values)
+        upsertstmt = insertstmt.on_conflict_do_update(
+            index_elements=[
+                AnnotationSection.annotationname,
                 AnnotationSection.version,
-            )
-            sectproxy = db.session.execute(upsertstmt)
-            result = [dict(row._mapping) for row in sectproxy]
-            db.session.commit()
-            if len(result) > 0:
-                idxsect = result[0]
-                if idxsect["isactive"] == False:
-                    return cls.__updatesection(
-                        annot,
-                        redactionlayerid,
-                        _foiministryrequestid,
-                        userinfo,
-                        idxsect["id"],
-                        idxsect["version"],
-                    )
-            return DefaultMethodResult(
-                True, "Annotation Sections are added", annot["name"]
-            )
-        except Exception as ex:
-            logging.error(ex)
-        finally:
-            db.session.close()
+                AnnotationSection.redactionlayerid
+            ],
+            set_={
+                "isactive": False,
+                "updatedby": userinfo,
+                "updated_at": datetime.now(),
+            },
+        ).returning(
+            AnnotationSection.isactive,
+            AnnotationSection.id,
+            AnnotationSection.version,
+        )
+        sectproxy = db.session.execute(upsertstmt)
+        result = [dict(row._mapping) for row in sectproxy]
+        if len(result) > 0:
+            idxsect = result[0]
+            if idxsect["isactive"] == False:
+                return cls.__updatesection(
+                    annot,
+                    redactionlayerid,
+                    _foiministryrequestid,
+                    userinfo,
+                    idxsect["id"],
+                    idxsect["version"],
+                )
+        return DefaultMethodResult(
+            True, "Annotation Sections are added", annot["name"]
+        )
 
     @classmethod
     def __bulknewsections(cls, annots, _pkvannots, redactionlayerid, _foiministryrequestid, userinfo):
         datalist = []
         idxannots = []
-        try:
-            for annot in annots:
-                pkkey = (
-                    _pkvannots[annot["name"]] if _pkvannots not in (None, {}) else None
-                )
-                datalist.append(
-                    {
-                        "annotationname": annot["name"],
-                        "foiministryrequestid": _foiministryrequestid,
-                        "section": annot["sectionsschema"],
-                        "createdby": userinfo,
-                        "isactive": True,
-                        "redactionlayerid": redactionlayerid,
-                        "version": pkkey["version"] + 1  if pkkey is not None and "version" in pkkey else 1,
-                        "id": pkkey["id"] if pkkey is not None and "id" in pkkey else None
-                    }
-                )
-                idxannots.append(annot["name"])
-            db.session.bulk_insert_mappings(AnnotationSection, datalist)
-            db.session.commit()
-            return idxannots
-        except Exception as ex:
-            logging.error(ex)
-        finally:
-            db.session.close()
-
-    @classmethod
-    def __updatesection(
-        cls, annot, _redactionlayerid, _foiministryrequestid, userinfo, id=None, version=None
-    ) -> DefaultMethodResult:
-        try:
-            if id is None or version is None:
-                return DefaultMethodResult(
-                    True, "Unable to Save Annotation Section", annot["name"]
-                )
-            values = [
+        _pkvannots = _pkvannots or {}
+        for annot in annots:
+            # Only annotations that already have a section row have a key; new ones start at version 1.
+            pkkey = _pkvannots.get(annot["name"])
+            datalist.append(
                 {
-                    "id": id,
                     "annotationname": annot["name"],
                     "foiministryrequestid": _foiministryrequestid,
                     "section": annot["sectionsschema"],
                     "createdby": userinfo,
                     "isactive": True,
-                    "version": version + 1,
-                    "redactionlayerid": _redactionlayerid
+                    "redactionlayerid": redactionlayerid,
+                    "version": pkkey["version"] + 1 if pkkey is not None and "version" in pkkey else 1,
+                    "id": pkkey["id"] if pkkey is not None and "id" in pkkey else None
                 }
-            ]
-            insertstmt = insert(AnnotationSection).values(values)
-            secttmt = insertstmt.on_conflict_do_nothing()
-            db.session.execute(secttmt)
-            db.session.commit()
-            cls.__archivesection(annot["name"], _redactionlayerid, userinfo)
-            return DefaultMethodResult(
-                True, "Annotation sections are updated", annot["name"]
             )
-        except Exception as ex:
-            logging.error(ex)
-        finally:
-            db.session.close()
+            idxannots.append(annot["name"])
+        db.session.bulk_insert_mappings(AnnotationSection, datalist)
+        return idxannots
+
+    @classmethod
+    def __updatesection(
+        cls, annot, _redactionlayerid, _foiministryrequestid, userinfo, id=None, version=None
+    ) -> DefaultMethodResult:
+        if id is None or version is None:
+            return DefaultMethodResult(
+                False, "Unable to Save Annotation Section", annot["name"]
+            )
+        values = [
+            {
+                "id": id,
+                "annotationname": annot["name"],
+                "foiministryrequestid": _foiministryrequestid,
+                "section": annot["sectionsschema"],
+                "createdby": userinfo,
+                "isactive": True,
+                "version": version + 1,
+                "redactionlayerid": _redactionlayerid
+            }
+        ]
+        insertstmt = insert(AnnotationSection).values(values)
+        secttmt = insertstmt.on_conflict_do_nothing()
+        db.session.execute(secttmt)
+        cls.__archivesection(annot["name"], _redactionlayerid, userinfo)
+        return DefaultMethodResult(
+            True, "Annotation sections are updated", annot["name"]
+        )
 
     @classmethod
     def __archivesection(cls, _annotationname, _redactionlayerid, userinfo) -> DefaultMethodResult:
@@ -283,46 +245,38 @@ class AnnotationSection(db.Model):
 
     @classmethod
     def __bulkarchivesections(cls, idxannots, _redactionlayerid, userinfo) -> DefaultMethodResult:
-        try:
-            sql = """update "AnnotationSections" a set isactive  = false, updatedby = :userinfo, updated_at=now() 
-                    from (select distinct on (annotationname)  "annotationname", "version", id  
-                    from "AnnotationSections"  where annotationname in :idxannots
-                    order by annotationname, version desc) as b  
-                    where a.annotationname = b.annotationname
-                    and a.redactionlayerid = :redactionlayerid
-                    and a."version" < b.version
-                    and a.isactive = true;"""
-            db.session.execute(
-                text(sql),
-                {"idxannots": tuple(idxannots), "userinfo": json.dumps(userinfo), "redactionlayerid": _redactionlayerid},
-            )
-            db.session.commit()
-            return DefaultMethodResult(
-                True, "Annotation sections are updated", ",".join(idxannots)
-            )
-        except Exception as ex:
-            logging.error(ex)
-        finally:
-            db.session.close()
+        # The latest version is taken on the same layer: copied layers (copyannotationsections) restart at
+        # version 1, so a higher version on another layer must not archive this layer's newest row.
+        sql = """update "AnnotationSections" a set isactive  = false, updatedby = :userinfo, updated_at=now() 
+                from (select distinct on (annotationname)  "annotationname", "version", id  
+                from "AnnotationSections"  where annotationname in :idxannots
+                and redactionlayerid = :redactionlayerid
+                order by annotationname, version desc) as b  
+                where a.annotationname = b.annotationname
+                and a.redactionlayerid = :redactionlayerid
+                and a."version" < b.version
+                and a.isactive = true;"""
+        db.session.execute(
+            text(sql),
+            {"idxannots": tuple(idxannots), "userinfo": json.dumps(userinfo), "redactionlayerid": _redactionlayerid},
+        )
+        return DefaultMethodResult(
+            True, "Annotation sections are updated", ",".join(idxannots)
+        )
 
     @classmethod
     def bulkdeletesections(cls, idxannots, redactionlayerid, userinfo) -> DefaultMethodResult:
-        try:
-            sql = """update "AnnotationSections" a set isactive  = false, updatedby = :userinfo, updated_at=now()
-                    where a.annotationname in :idxannots and redactionlayerid = :redactionlayerid
-                    and a.isactive = true;"""
-            db.session.execute(
-                text(sql),
-                {"idxannots": tuple(idxannots), "redactionlayerid": redactionlayerid, "userinfo": json.dumps(userinfo)},
-            )
-            db.session.commit()
-            return DefaultMethodResult(
-                True, "Annotation sections are deleted", ",".join(idxannots)
-            )
-        except Exception as ex:
-            logging.error(ex)
-        finally:
-            db.session.close()
+        """Deactivates the sections in the caller's transaction (no commit). Raises on database errors."""
+        sql = """update "AnnotationSections" a set isactive  = false, updatedby = :userinfo, updated_at=now()
+                where a.annotationname in :idxannots and redactionlayerid = :redactionlayerid
+                and a.isactive = true;"""
+        db.session.execute(
+            text(sql),
+            {"idxannots": tuple(idxannots), "redactionlayerid": redactionlayerid, "userinfo": json.dumps(userinfo)},
+        )
+        return DefaultMethodResult(
+            True, "Annotation sections are deleted", ",".join(idxannots)
+        )
 
     @classmethod
     def getsectionmappingbyrequestid(cls, ministryrequestid, redactionlayerid):
