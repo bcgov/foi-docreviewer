@@ -22,10 +22,15 @@ jest.mock("../../services/StoreService", () => ({
   },
 }));
 
+jest.mock("../../helper/helper", () => ({
+  errorToast: jest.fn(),
+}));
+
 jest.mock("../endpoints", () => ({
   __esModule: true,
   default: {
     DOCREVIEWER_ANNOTATION: "http://docreviewer/api/annotation",
+    DOCREVIEWER_REDACTION: "http://docreviewer/api/redaction",
   },
 }));
 
@@ -81,5 +86,98 @@ describe("fetchDocumentAnnotations", () => {
       response: { message: "Gateway Timeout" },
       error: requestError,
     });
+  });
+});
+
+describe("saveAnnotation", () => {
+  const { saveAnnotation } = require("./docReviewerService");
+  const { httpPOSTRequest } = require("../httpRequestHandler");
+  const { errorToast } = require("../../helper/helper");
+  const flush = async () => {
+    for (let i = 0; i < 5; i++) await Promise.resolve();
+  };
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  it("calls back on a saved annotation", async () => {
+    httpPOSTRequest.mockResolvedValueOnce({ data: { status: true, annotationid: "a,b" } });
+    const callback = jest.fn();
+    const errorCallback = jest.fn();
+
+    saveAnnotation("51081", "<xfdf />", callback, errorCallback, 1);
+    await flush();
+
+    expect(callback).toHaveBeenCalledWith({ status: true, annotationid: "a,b" });
+    expect(errorCallback).not.toHaveBeenCalled();
+    expect(errorToast).not.toHaveBeenCalled();
+  });
+
+  it("treats a response with status false as an error and tells the user", async () => {
+    httpPOSTRequest.mockResolvedValueOnce({ data: { status: false, message: "Failed to save Annotation" } });
+    const callback = jest.fn();
+    const errorCallback = jest.fn();
+
+    saveAnnotation("51081", "<xfdf />", callback, errorCallback, 1);
+    await flush();
+
+    expect(callback).not.toHaveBeenCalled();
+    expect(errorCallback).toHaveBeenCalled();
+    expect(errorToast).toHaveBeenCalledTimes(1);
+  });
+
+  it("tells the user when the save request fails", async () => {
+    httpPOSTRequest.mockRejectedValueOnce(new Error("Request failed with status code 500"));
+    const callback = jest.fn();
+    const errorCallback = jest.fn();
+
+    saveAnnotation("51081", "<xfdf />", callback, errorCallback, 1);
+    await flush();
+
+    expect(callback).not.toHaveBeenCalled();
+    expect(errorCallback).toHaveBeenCalled();
+    expect(errorToast).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("error toasts", () => {
+  const { saveAnnotation, deleteAnnotation, deleteRedaction } = require("./docReviewerService");
+  const { httpPOSTRequest } = require("../httpRequestHandler");
+  const { errorToast } = require("../../helper/helper");
+  const flush = async () => {
+    for (let i = 0; i < 5; i++) await Promise.resolve();
+  };
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  it("shows one toast, with a fixed id, when a save answers without a body", async () => {
+    httpPOSTRequest.mockResolvedValueOnce({ data: "" });
+    const errorCallback = jest.fn();
+
+    saveAnnotation("51081", "<xfdf />", jest.fn(), errorCallback, 1);
+    await flush();
+
+    expect(errorCallback).toHaveBeenCalledTimes(1);
+    expect(errorToast).toHaveBeenCalledTimes(1);
+    expect(errorToast).toHaveBeenCalledWith(expect.any(String), "annotation-save-error");
+  });
+
+  it.each([
+    ["deleteAnnotation", deleteAnnotation],
+    ["deleteRedaction", deleteRedaction],
+  ])("%s treats status false as an error and shows one toast", async (_name, remove) => {
+    httpPOSTRequest.mockResolvedValueOnce({ data: { status: false, message: "Failed to deactivate Annotation" } });
+    const callback = jest.fn();
+    const errorCallback = jest.fn();
+
+    remove("51081", 1, [{ annotationname: "a" }], callback, errorCallback);
+    await flush();
+
+    expect(callback).not.toHaveBeenCalled();
+    expect(errorCallback).toHaveBeenCalledTimes(1);
+    expect(errorToast).toHaveBeenCalledTimes(1);
   });
 });
