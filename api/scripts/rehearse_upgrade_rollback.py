@@ -50,6 +50,8 @@ with app.app_context():
             {"userid": "synthetic@idir"},
         )
         assert result.success
+        # saveannotations stages rows in the caller's transaction (FOIMOD-5534); annotationservice commits.
+        db.session.commit()
         assert (
             eventqueueproducerservice()
             .add("reviewer-upgrade-rollback", {"requestid": "920", "state": "saved"})

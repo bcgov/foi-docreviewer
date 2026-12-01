@@ -15,6 +15,7 @@ import pytest
 
 from reviewer_api.models.AnnotationSections import AnnotationSection
 from reviewer_api.models.Annotations import Annotation
+from reviewer_api.models.db import db
 from reviewer_api.models.default_method_result import DefaultMethodResult
 from reviewer_api.services.annotationservice import annotationservice
 
@@ -36,10 +37,9 @@ def _annot(name, existingid=None):
 
 @pytest.fixture
 def session():
+    # The models and the service share one Flask-SQLAlchemy object, so one patch covers them all.
     s = MagicMock()
-    with patch("reviewer_api.models.Annotations.db.session", s), patch(
-        "reviewer_api.models.AnnotationSections.db.session", s
-    ), patch("reviewer_api.services.annotationservice.db.session", s):
+    with patch.object(db, "session", s):
         yield s
 
 
@@ -77,24 +77,26 @@ def test_mixed_section_batch_inserts_every_section_with_its_version(session):
 
 
 def test_failed_bulk_insert_raises_and_does_not_archive(session):
+    annots = [_annot("a"), _annot("b")]
     session.bulk_insert_mappings.side_effect = RuntimeError("insert failed")
     with patch.object(Annotation, "_Annotation__getbulkannotationkey", return_value={}), patch.object(
         Annotation, "_Annotation__bulkarchiveannotation"
     ) as archive:
         with pytest.raises(RuntimeError, match="insert failed"):
-            Annotation.saveannotations([_annot("a"), _annot("b")], LAYER, USER)
+            Annotation.saveannotations(annots, LAYER, USER)
 
     archive.assert_not_called()
     session.commit.assert_not_called()
 
 
 def test_failed_bulk_section_insert_raises_and_does_not_archive(session):
+    annots = [_annot("a"), _annot("b")]
     session.bulk_insert_mappings.side_effect = RuntimeError("insert failed")
     with patch.object(AnnotationSection, "_AnnotationSection__getbulksectionkey", return_value={}), patch.object(
         AnnotationSection, "_AnnotationSection__bulkarchivesections"
     ) as archive:
         with pytest.raises(RuntimeError, match="insert failed"):
-            AnnotationSection.savesections([_annot("a"), _annot("b")], LAYER, 1, USER)
+            AnnotationSection.savesections(annots, LAYER, 1, USER)
 
     archive.assert_not_called()
     session.commit.assert_not_called()
