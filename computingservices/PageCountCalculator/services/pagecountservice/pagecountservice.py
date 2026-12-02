@@ -1,27 +1,28 @@
 from services.dal.pagecount.documentservice import documentservice
 from services.dal.pagecount.ministryservice import ministryervice
 from utils.basicutils import pstformat
+import logging
 
 class pagecountservice():
 
     def calculatepagecount(self, message):
         try:
             requestpagecount = ministryervice().getlatestrecordspagecount(message.ministryrequestid)
-            print(f'requestpagecount == {requestpagecount}')
+            logging.debug(f'requestpagecount == {requestpagecount}')
             if requestpagecount in (None, 0) and hasattr(message, "pagecount"):
                 calculatedpagecount = message.pagecount
             else:
                 calculatedpagecount = self.__calculatepagecount(message)
-            print(f'calculatedpagecount == {calculatedpagecount}')
+            logging.debug(f'calculatedpagecount == {calculatedpagecount}')
             if requestpagecount != calculatedpagecount:
                 ministryervice().updaterecordspagecount(message.ministryrequestid, calculatedpagecount, message.createdby)
             return {'prevpagecount': requestpagecount, 'calculatedpagecount': calculatedpagecount}
         except (Exception) as error:
-            print('error occured in pagecount calculation service: ', error)
+            logging.error(f'error occured in pagecount calculation service: {error}')
     
     def __calculatepagecount(self, message):
         records = self.__getdocumentdetails(message)
-        print(f'records == {records}')
+        logging.debug(f'records == {records}')
         page_count = 0
         for record in records:
             if self.__pagecountcalculationneeded(record):
