@@ -41,7 +41,7 @@ class ministryervice:
             conn.commit()
             cursor.close()
         except(Exception) as error:
-            print("Exception while executing func updaterecordspagecount, Error : {0} ".format(error))
+            logging.error("Exception while executing func updaterecordspagecount, Error : {0} ".format(error))
             raise
         finally:
             if conn is not None:
