@@ -2,6 +2,7 @@
 import { httpGETRequest, httpGETBigRequest, httpPOSTRequest, httpGETRequestSOLR } from "../httpRequestHandler";
 import API from "../endpoints";
 import UserService from "../../services/UserService";
+import { errorToast } from "../../helper/helper";
 import {
   setRedactionInfo, setIsPageLeftOff, setSections,
   setDocumentList, setRequestStatus, setRedactionLayers, incrementLayerCount, setRequestNumber, setRequestInfo, setDeletedPages,
@@ -10,7 +11,6 @@ import {
 } from "../../actions/documentActions";
 import { store } from "../../services/StoreService";
 import { pageFlagTypes } from "../../constants/enum";
-import { errorToast } from "../../helper/helper"
 
 export const fetchDocuments = (
   foiministryrequestid: number,
@@ -183,21 +183,24 @@ export const saveAnnotation = (
   }
   httpPOSTRequest({ url: apiUrlPost, data: requestJSON, token: UserService.getToken() ?? '', isBearer: true })
     .then((res: any) => {
-      if (res.data) {
+      // reviewer-api rolls the whole save back when it answers status false, so nothing was stored.
+      if (res.data && res.data.status !== false) {
         if (redactionLayer) {
           store.dispatch(incrementLayerCount(redactionLayer) as any);
         }
         callback(res.data);
       } else {
-        errorToast("Error while saving an annotation");
         throw new Error(`Error while saving an annotation`);
       }
     })
     .catch((error: any) => {
-      errorToast("Error in saving an annotation");
+      errorToast(ANNOTATION_SAVE_ERROR, "annotation-save-error");
       errorCallback("Error in saving an annotation");
     });
 };
+
+const ANNOTATION_SAVE_ERROR =
+  "Your last change was not saved. Reload the document and redo it.";
 
 export const deleteAnnotation = (
   requestid: string,
@@ -211,14 +214,14 @@ export const deleteAnnotation = (
   const data = { annotations: annotations };
   httpPOSTRequest({ url: apiUrlPost, data: data, token: UserService.getToken() ?? '', isBearer: true })
     .then((res: any) => {
-      if (res.data) {
+      if (res.data && res.data.status !== false) {
         callback(res.data);
       } else {
         throw new Error(`Error while deleting annotations for (requestid# ${requestid}, redactionlayerid ${redactionlayerid})`);
       }
     })
     .catch((error: any) => {
-      errorToast("Error in deleting annotations");
+      errorToast("Error in deleting annotations", "annotation-delete-error");
       errorCallback("Error in deleting annotations");
     });
 };
@@ -237,12 +240,11 @@ export const createOipcLayer = (
         store.dispatch(incrementLayerCount(oipcLayerId) as any);
         if (callback) callback(res.data);
       } else {
-        errorToast("Error while copying annotations to OIPC layer");
         throw new Error(`Error while copying annotations to OIPC layer`);
       }
     })
     .catch((error: any) => {
-      errorToast("Error while copying annotations to OIPC layer");
+      errorToast("Error while copying annotations to OIPC layer", "oipc-copy-error");
       if (errorCallback) {
         errorCallback("Error while copying annotations to OIPC layer");
       } else {
@@ -262,15 +264,14 @@ export const deleteRedaction = (
   const data = { annotations: redactions }
   httpPOSTRequest({ url: apiUrlPost, data: data, token: UserService.getToken() ?? '', isBearer: true })
     .then((res: any) => {
-      if (res.data) {
+      if (res.data && res.data.status !== false) {
         callback(res.data);
       } else {
-        errorToast("Error while deleting redactions");
         throw new Error(`Error while deleting redactions for (requestid# ${requestid}, redactionlayerid ${redactionlayerid})`);
       }
     })
     .catch((error: any) => {
-      errorToast("Error in deleting redactions");
+      errorToast("Error in deleting redactions", "redaction-delete-error");
       errorCallback("Error in deleting redactions");
     });
 };
@@ -340,12 +341,11 @@ export const savePageFlag = (
       if (res.data) {
         callback(res.data, flagid);
       } else {
-        errorToast("Error while saving page flag");
         throw new Error(`Error while saving page flag for requestid ${foiministryrquestid}`);
       }
     })
     .catch((error: any) => {
-      errorToast("Error in saving page flag");
+      errorToast("Error in saving page flag", "page-flag-save-error");
       errorCallback("Error in saving an page flag");
     });
 };
@@ -501,12 +501,11 @@ export const deleteDocumentPages = (
       if (res.data) {
         callback(res.data);
       } else {
-        errorToast("Error while deleting document pages");
         throw new Error(`Error while deleting document pages for (requestid# ${requestid})`);
       }
     })
     .catch((error: any) => {
-      errorToast("Error in deleting document pages");
+      errorToast("Error in deleting document pages", "page-delete-error");
       errorCallback("Error in deleting document pages");
     });
 };
@@ -577,12 +576,11 @@ export const editPersonalAttributes = (
       if (res.data) {
         callback(res.data);
       } else {
-        errorToast("Error while editing personal attributes");
         throw new Error(`Error while editing personal attributes for requestid ${foiministryrquestid}`);
       }
     })
     .catch((error: any) => {
-      errorToast("Error in editing personal attributes");
+      errorToast("Error in editing personal attributes", "personal-attributes-error");
       errorCallback("Error in editing personal attributes");
     });
 };

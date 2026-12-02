@@ -146,12 +146,13 @@ class SaveAnnotations(Resource):
             pageflagresponse, result = redactionservice().saveannotation(
                 annotationschema, AuthHelper.getuserinfo()
             )
+            # A failed save was rolled back: answer an error so the reviewer does not treat it as saved.
             return {
                 "status": result.success,
                 "message": result.message,
                 "annotationid": result.identifier,
                 "updatedpageflag":pageflagresponse
-            }, 201
+            }, 201 if result.success else 500
         except KeyError as error:
             return {'status': False, 'message': CUSTOM_KEYERROR_MESSAGE + str(error)}, 400
         except BusinessException as exception:
@@ -185,7 +186,7 @@ class DeactivateAnnotations(Resource):
                 "status": result.success,
                 "message": result.message,
                 "annotationid": result.identifier,
-            }, 200
+            }, 200 if result.success else 500
         except KeyError as error:
             return {'status': False, 'message': CUSTOM_KEYERROR_MESSAGE + str(error)}, 400
         except BusinessException as exception:
@@ -216,7 +217,7 @@ class DeactivateRedactions(Resource):
                 "status": result.success,
                 "message": result.message,
                 "annotationid": result.identifier,
-            }, 200
+            }, 200 if result.success else 500
         except KeyError as error:
             return {'status': False, 'message': CUSTOM_KEYERROR_MESSAGE + str(error)}, 400
         except BusinessException as exception:
