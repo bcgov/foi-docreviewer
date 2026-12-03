@@ -2580,10 +2580,11 @@ const Redlining = React.forwardRef(
             setPageSelections([]);
             if (data.status !== true) return;
             if (redactionSectionsIds.length > 0) {
-              redactionIds.forEach((id) => {
-                const redaction = redactionInfo.find((item) => item.annotationname === id);
-                if (redaction?.sections) redaction.sections.ids = redactionSectionsIds;
-              });
+              for (const redaction of redactionInfo ?? []) {
+                if (redactionIds.includes(redaction.annotationname) && redaction.sections) {
+                  redaction.sections.ids = redactionSectionsIds;
+                }
+              }
             }
             annotManager.trigger("annotationChanged", [
               childAnnotations,
