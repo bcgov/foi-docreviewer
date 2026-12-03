@@ -3214,7 +3214,7 @@ const Redlining = React.forwardRef(
       setDefaultSections(selectedSections);
       // saving default sections for new redaction will be handled by the useEffect below
       if (editRedacts) saveRedactions();
-      else if (editAnnot) saveRedaction();
+      else if (editAnnot) void saveRedaction();
     };
 
     const clearDefaultSections = () => {
