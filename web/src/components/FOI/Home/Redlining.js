@@ -1444,6 +1444,8 @@ const Redlining = React.forwardRef(
 
     const annotationChangedHandler = useCallback(
       (annotations, action, info) => {
+        if (info.source === "bulkFoippaSave") return;
+
         // If the event is triggered by importing then it can be ignored
         // This will happen when importing the initial annotations
         // from the server or individual changes from other users
@@ -2536,8 +2538,8 @@ const Redlining = React.forwardRef(
             "docversion",
             `${displayedDoc.docversion}`,
           );
-          if (applyShortCodes) {
-            childAnnotation.setCustomData("applyshortcodes", true)
+          if (applyShortCodes || childAnnotation.getCustomData("applyshortcodes")) {
+            childAnnotation.setCustomData("applyshortcodes", applyShortCodes ? "true" : "");
           }
         }
 
@@ -2598,7 +2600,20 @@ const Redlining = React.forwardRef(
           astr,
           (data) => {
             setPageSelections([]);
-            if (data.status == true) {
+            if (data.status !== true) return;
+            if (redactionSectionsIds.length > 0) {
+              for (const redaction of redactionInfo ?? []) {
+                if (redactionIds.includes(redaction.annotationname) && redaction.sections) {
+                  redaction.sections.ids = redactionSectionsIds;
+                }
+              }
+            }
+            annotManager.trigger("annotationChanged", [
+              childAnnotations,
+              "modify",
+              { source: "bulkFoippaSave" },
+            ]);
+            if (data.updatedpageflag?.length) {
               const updatedPageFlags = updatePageFlagOnPage(
                 data.updatedpageflag,
                 pageFlags,
@@ -2624,12 +2639,6 @@ const Redlining = React.forwardRef(
           sectn,
         );
 
-        if (redactionSectionsIds.length > 0) {
-          redactionIds.forEach((_id) => {
-            redactionInfo.find((r) => r.annotationname === _id).sections.ids =
-              redactionSectionsIds;
-          });
-        }
         setSelectedSections([]);
         setEnableMultiSelect(false);
         setMultiSelectFooter(null);
@@ -2777,7 +2786,7 @@ const Redlining = React.forwardRef(
                 astr,
                 (data) => {
                   setPageSelections([]);
-                  if (data.status == true) {
+                  if (data.status === true && data.updatedpageflag?.length) {
                     const updatedPageFlags = updatePageFlagOnPage(
                       data.updatedpageflag,
                       pageFlags,
@@ -3050,8 +3059,41 @@ const Redlining = React.forwardRef(
             "Changes to existing severing and flags can not be made.",
           );
         } else {
-          let annots = jObj.getElementsByTagName("annots");
-          let annot = annots[0].children[0];
+          const selectedRedactions = jObj.getElementsByTagName("annots")[0].children;
+          if (selectedRedactions.length > 1) {
+            const redactions = Array.from(selectedRedactions, (node) =>
+              annotationManager.getAnnotationById(node.attributes.name),
+            );
+            if (
+              updatedLayer?.name?.toLowerCase() === "open info" &&
+              redactions.some(
+                (redaction) =>
+                  Number(redaction?.getCustomData("redactionlayerid")) !==
+                  updatedLayer.redactionlayerid,
+              )
+            ) {
+              warningToast("Changes to existing severing and flags can not be made.");
+              return;
+            }
+            const labels = redactions.map(
+              (redaction) =>
+                redaction?.InReplyTo &&
+                annotationManager.getAnnotationById(redaction.InReplyTo),
+            );
+            if (labels.some((label) => label?.Subject !== "Free Text")) {
+              warningToast("Every selected redaction must have a FOIPPA code label.");
+              return;
+            }
+            editRedactions(
+              annotationManager,
+              annotationManager.exportAnnotations({
+                annotationList: labels,
+                useDisplayAuthor: true,
+              }),
+            );
+            return;
+          }
+          const annot = selectedRedactions[0];
           setEditAnnot({
             pages: annot.attributes.page,
             names: [annot.attributes.name],
@@ -3077,6 +3119,20 @@ const Redlining = React.forwardRef(
 
     useEffect(() => {
       if (editRedacts) {
+        const labels = Array.from(editRedacts.annots[0].children, (node) =>
+          annotManager.getAnnotationById(node.attributes.name),
+        );
+        const [firstCodes = [], ...otherCodes] = labels.map((label) =>
+          JSON.parse(label?.getCustomData("sections") || "[]").map(({ id }) => id),
+        );
+        setSelectedSections(
+          firstCodes.filter((id) => otherCodes.every((codes) => codes.includes(id))),
+        );
+        const allUseShortCodes = labels.length > 0 && labels.every(
+          (label) => String(label?.getCustomData("applyshortcodes")) === "true",
+        );
+        setTabValue(allUseShortCodes ? "shortCodes" : "sections");
+        setSaveDisabled(true);
         setModalOpen(true);
       }
     }, [editRedacts]);
@@ -3150,15 +3206,15 @@ const Redlining = React.forwardRef(
         setNewRedaction(null);
       }
       setEditAnnot(null);
+      setEditRedacts(null);
     };
 
     const saveDefaultSections = () => {
       setModalOpen(false);
       setDefaultSections(selectedSections);
-      if (editAnnot || editRedacts) {
-        // saving default sections for new redaction will be handled by the useEffect below
-        saveRedaction();
-      }
+      // saving default sections for new redaction will be handled by the useEffect below
+      if (editRedacts) saveRedactions();
+      else if (editAnnot) void saveRedaction();
     };
 
     const clearDefaultSections = () => {
