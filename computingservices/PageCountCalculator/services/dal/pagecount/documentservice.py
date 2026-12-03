@@ -18,7 +18,7 @@ class documentservice:
             conn.commit()
             cursor.close()
         except(Exception) as error:
-            print("Exception while executing func recordjobstart (p6), Error : {0} ".format(error))
+            logging.error("Exception while executing func recordjobstart (p6), Error : {0} ".format(error))
             raise
         finally:
             if conn is not None:
@@ -38,7 +38,7 @@ class documentservice:
                 cursor.close()
             
         except(Exception) as error:
-            print("Exception while executing func recordjobend (p7), Error : {0} ".format(error))
+            logging.error("Exception while executing func recordjobend (p7), Error : {0} ".format(error))
             raise
         finally:
             if conn is not None:

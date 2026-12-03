@@ -25,10 +25,10 @@ def start(consumer_id: str, start_from: StartFrom = StartFrom.latest):
     stream = rdb.Stream(STREAM_KEY)
     last_id = rdb.get(LAST_ID_KEY.format(consumer_id=consumer_id))
     if last_id:
-        print(f"PC Resume from ID: {last_id}")
+        logging.info(f"PC Resume from ID: {last_id}")
     else:
         last_id = start_from.value
-        print(f"PC Starting from {start_from.name}")
+        logging.info(f"PC Starting from {start_from.name}")
 
     while True:
         messages = stream.read(last_id=last_id, block=BLOCK_TIME)
@@ -37,7 +37,7 @@ def start(consumer_id: str, start_from: StartFrom = StartFrom.latest):
                 # message_id is the random id created to identify the message
                 # message is the actual data passed to the stream 
                 message_id, message = _messages 
-                print(f"PC processing {message_id}::{message}")
+                logging.debug(f"PC processing {message_id}::{message}")
                 if message is not None:
                     _message = json.dumps({str(key): str(value) for (key, value) in message.items()})
                     _message = _message.replace("b'","'").replace("'",'')
@@ -49,6 +49,6 @@ def start(consumer_id: str, start_from: StartFrom = StartFrom.latest):
                 time.sleep(random.randint(1, 3)) #TODO : todo: remove!
                 last_id = message_id
                 rdb.set(LAST_ID_KEY.format(consumer_id=consumer_id), last_id)
-                print(f"PC finished processing {message_id}")
+                logging.debug(f"PC finished processing {message_id}")
         else:
-            logging.info(f"PC No new messages after ID: {last_id}")
+            logging.debug(f"PC No new messages after ID: {last_id}")
