@@ -13,9 +13,7 @@ on:
 
 
 env:
-  # CI tags images using the PR number.
-  # The same tag is deployed after merge.
-  IMAGE_TAG: ${{ github.event.pull_request.number }}
+  PR_NUMBER: ${{ github.event.pull_request.number }}
 
 
 jobs:
@@ -37,6 +35,8 @@ jobs:
     outputs:
       environment: ${{ steps.generate.outputs.environment }}
       matrix: ${{ steps.generate.outputs.matrix }}
+      image_tag: ${{ steps.generate.outputs.image_tag }}
+      build_matrix: ${{ steps.generate.outputs.build_matrix }}
       release_label: ${{ steps.generate.outputs.release_label }}
 
 
@@ -90,6 +90,13 @@ jobs:
 
 
           echo "release_label=${RELEASE_LABEL}" >> "$GITHUB_OUTPUT"
+
+
+          # Images are rebuilt from the merge commit (see the build job), so
+          # the tag names the commit. The PR's preview tag would be stale if
+          # another PR merged into the same base after its last CI build.
+          MERGE_SHA="${{ github.event.pull_request.merge_commit_sha }}"
+          echo "image_tag=${{ github.event.pull_request.number }}-${MERGE_SHA:0:7}" >> "$GITHUB_OUTPUT"
 
 
           # Get files changed in the merged PR.
@@ -148,6 +155,35 @@ jobs:
           echo "environment=${TARGET_ENVIRONMENT}" >> "$GITHUB_OUTPUT"
           echo "matrix=$(echo "$MATRIX" | jq -c .)" >> "$GITHUB_OUTPUT"
 
+          # "-largefiles" companions share their primary's image: build each
+          # image once.
+          echo "build_matrix=$(echo "$MATRIX" | jq -c '.include |= unique_by(.image)')" >> "$GITHUB_OUTPUT"
+
+
+
+  # Builds the changed services from the merge commit, so the image holds
+  # this PR together with everything merged into the base before it.
+  build:
+
+    name: Build Images From Merge Commit
+
+    needs: prepare-deployment
+
+    if: ${{ fromJson(needs.prepare-deployment.outputs.matrix).include[0] != null }}
+
+    permissions:
+      contents: read
+      pull-requests: write
+
+    uses: ./.github/workflows/ci-build-images.yml
+
+    with:
+      ref: ${{ github.event.pull_request.merge_commit_sha }}
+      image_tag: ${{ needs.prepare-deployment.outputs.image_tag }}
+      matrix: ${{ needs.prepare-deployment.outputs.build_matrix }}
+
+    secrets: inherit
+
 
 
   # Updates the GitOps repository with the new image tag and release label.
@@ -159,7 +195,9 @@ jobs:
     permissions:
       contents: read
       
-    needs: prepare-deployment
+    needs:
+      - prepare-deployment
+      - build
 
     runs-on: ubuntu-latest
 
@@ -216,13 +254,13 @@ jobs:
 
             # Update image tag.
             yq e \
-              ".${GITOPS_SECTION}.${NAME}.image.tag = \"${{ env.IMAGE_TAG }}\"" \
+              ".${GITOPS_SECTION}.${NAME}.image.tag = \"${{ needs.prepare-deployment.outputs.image_tag }}\"" \
               -i "$VALUES_FILE"
 
             # Update Pull Request Label
             if [[ "${{ github.event.pull_request.base.ref }}" == "dev" ]]; then
               yq e \
-                ".${GITOPS_SECTION}.${NAME}.labels.pull-request-number = \"${{ env.IMAGE_TAG }}\"" \
+                ".${GITOPS_SECTION}.${NAME}.labels.pull-request-number = \"${{ env.PR_NUMBER }}\"" \
                 -i "$VALUES_FILE"
             fi
 
@@ -244,7 +282,7 @@ jobs:
           git add "$VALUES_FILE"
 
           git commit \
-            -m "Deploy image tag ${{ env.IMAGE_TAG }} to ${{ needs.prepare-deployment.outputs.environment }}" \
+            -m "Deploy image tag ${{ needs.prepare-deployment.outputs.image_tag }} to ${{ needs.prepare-deployment.outputs.environment }}" \
             || exit 0
 
 
@@ -304,8 +342,14 @@ jobs:
         shell: bash
         run: |
           NAMESPACE="d106d6-${{ needs.prepare-deployment.outputs.environment }}"
-          DEPLOYMENT="deployment/${{ matrix.name }}"
-          EXPECTED_TAG="${{ env.IMAGE_TAG }}"
+          if [[ "${{ matrix.kind }}" == "cronjob" ]]; then
+            DEPLOYMENT="cronjob/${{ matrix.name }}"
+            IMAGE_PATH='{.spec.jobTemplate.spec.template.spec.containers[0].image}'
+          else
+            DEPLOYMENT="deployment/${{ matrix.name }}"
+            IMAGE_PATH='{.spec.template.spec.containers[0].image}'
+          fi
+          EXPECTED_TAG="${{ needs.prepare-deployment.outputs.image_tag }}"
       
           oc project "${NAMESPACE}"
       
@@ -319,7 +363,7 @@ jobs:
       
           for i in {1..60}; do
             DEPLOYED_IMAGE=$(oc get "${DEPLOYMENT}" \
-              -o jsonpath='{.spec.template.spec.containers[0].image}' 2>/dev/null || true)
+              -o jsonpath="${IMAGE_PATH}" 2>/dev/null || true)
       
             echo "Attempt ${i}/60 - Current image: ${DEPLOYED_IMAGE}"
       
@@ -342,6 +386,41 @@ jobs:
           echo "Running image: ${DEPLOYED_IMAGE}"
           echo "Expected tag: ${EXPECTED_TAG}"
           echo "========================================"
+
+          # The spec naming the tag does not mean the pods started: a failed
+          # migration in the entrypoint crash-loops the new pod. Wait for the
+          # rollout so that fails this job instead of reporting success.
+          if [[ "${{ matrix.kind }}" == "cronjob" ]]; then
+            echo "CronJob: no rollout to wait for."
+            exit 0
+          fi
+
+          if ! oc rollout status "${DEPLOYMENT}" --timeout=10m; then
+            echo "::error::${DEPLOYMENT} did not finish rolling out with image tag ${EXPECTED_TAG}."
+            oc get pods --no-headers 2>/dev/null | grep "^${{ matrix.name }}-" || true
+            exit 1
+          fi
+
+          # rollout status follows the latest revision, which may belong to
+          # another CD run that updated this Deployment meanwhile. Confirm the
+          # image and a completed rollout together in one fresh snapshot.
+          # Fields are "|"-separated: status counts are omitted while zero, and
+          # whitespace splitting would shift the remaining values.
+          IFS='|' read -r IMAGE_NOW GEN OBSERVED REPLICAS UPDATED AVAILABLE <<< "$(oc get "${DEPLOYMENT}" -o jsonpath='{.spec.template.spec.containers[0].image}|{.metadata.generation}|{.status.observedGeneration}|{.spec.replicas}|{.status.updatedReplicas}|{.status.availableReplicas}')"
+
+          if [[ "${IMAGE_NOW}" != *":${EXPECTED_TAG}" ]]; then
+            echo "::error::${DEPLOYMENT} now runs ${IMAGE_NOW}: another deployment superseded image tag ${EXPECTED_TAG} before it could be validated."
+            exit 1
+          fi
+
+          if [[ "${OBSERVED:-0}" -lt "${GEN}" \
+             || "${UPDATED:-0}" -ne "${REPLICAS:-1}" \
+             || "${AVAILABLE:-0}" -ne "${REPLICAS:-1}" ]]; then
+            echo "::error::${DEPLOYMENT} rollout of ${EXPECTED_TAG} is not complete (generation ${GEN}, observed ${OBSERVED:-none}, replicas ${REPLICAS}, updated ${UPDATED:-0}, available ${AVAILABLE:-0})."
+            exit 1
+          fi
+
+          echo "Rollout of ${EXPECTED_TAG} complete: ${AVAILABLE}/${REPLICAS} available."
       # Adds deployment result back to the PR.
   comment-pr:
 
@@ -379,7 +458,7 @@ jobs:
             echo "\`${{ needs.prepare-deployment.outputs.environment }}\`"
             echo
             echo "**Image Tag**"
-            echo "\`${{ env.IMAGE_TAG }}\`"
+            echo "\`${{ needs.prepare-deployment.outputs.image_tag }}\`"
             echo
 
             if [[ "${{ needs.prepare-deployment.outputs.environment }}" == "test" ]]; then
