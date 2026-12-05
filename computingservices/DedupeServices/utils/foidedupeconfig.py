@@ -1,10 +1,24 @@
 import os
+from urllib.parse import urlsplit
 import logging
 import requests
 
 from dotenv import load_dotenv
 
 load_dotenv()
+
+
+def _split_s3_host(value):
+    """Split an S3 host setting into (base_url, host).
+
+    host[:port] keeps the https base URL; a full URL such as http://host:port
+    selects its scheme (local object storage without TLS). host is always the
+    bare host[:port], which AWSRequestsAuth signs as the Host header.
+    """
+    if value and "://" in value:
+        return value.rstrip("/"), urlsplit(value).netloc
+    return f"https://{value}", value
+
 
 
 redishost = os.getenv("REDIS_HOST")
@@ -18,7 +32,7 @@ dedupe_db_port = os.getenv("DEDUPE_DB_PORT")
 dedupe_db_user = os.getenv("DEDUPE_DB_USER")
 dedupe_db_password = os.getenv("DEDUPE_DB_PASSWORD")
 
-dedupe_s3_host = os.getenv("DEDUPE_S3_HOST")
+dedupe_s3_base_url, dedupe_s3_host = _split_s3_host(os.getenv("DEDUPE_S3_HOST"))
 dedupe_s3_region = os.getenv("DEDUPE_S3_REGION")
 dedupe_s3_service = os.getenv("DEDUPE_S3_SERVICE")
 dedupe_s3_env = os.getenv("DEDUPE_S3_ENV")

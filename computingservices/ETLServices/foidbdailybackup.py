@@ -69,7 +69,7 @@ def export_db(conn, db_name):
         s3_client = boto3.client(
             "s3",
             config=Config(signature_version="s3"),
-            endpoint_url=f"https://{S3_HOST}/",
+            endpoint_url=(S3_HOST.rstrip("/") if S3_HOST and "://" in S3_HOST else f"https://{S3_HOST}") + "/",
             aws_access_key_id=S3_ACCESS_KEY,
             aws_secret_access_key=S3_SECRET_KEY,
             region_name=S3_REGION,
