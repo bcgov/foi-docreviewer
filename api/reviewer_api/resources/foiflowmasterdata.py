@@ -37,6 +37,7 @@ from botocore.config import Config
 from reviewer_api.services.radactionservice import redactionservice
 from reviewer_api.services.documentservice import documentservice
 from reviewer_api.utils.constants import FILE_CONVERSION_FILE_TYPES
+from reviewer_api.utils.s3 import s3_base_url
 
 import requests
 import logging
@@ -132,7 +133,7 @@ class FOIFlowS3Presigned(Resource):
             s3client = boto3.client(
                 "s3",
                 config=Config(signature_version="s3v4"),
-                endpoint_url=f"https://{s3host}/",
+                endpoint_url=f"{s3_base_url(s3host)}/",
                 aws_access_key_id=accesskey,
                 aws_secret_access_key=secretkey,
                 region_name=s3region,
@@ -215,7 +216,7 @@ class FOIFlowS3PresignedList(Resource):
             s3client = boto3.client(
                 "s3",
                 config=Config(signature_version="s3v4"),
-                endpoint_url=f"https://{s3host}/",
+                endpoint_url=f"{s3_base_url(s3host)}/",
                 aws_access_key_id=accesskey,
                 aws_secret_access_key=secretkey,
                 region_name=s3region,
@@ -330,7 +331,7 @@ class FOIFlowS3PresignedRedline(Resource):
             s3client = boto3.client(
                 "s3",
                 config=Config(signature_version="s3v4"),
-                endpoint_url="https://{0}/".format(s3host),
+                endpoint_url=f"{s3_base_url(s3host)}/",
                 aws_access_key_id=accesskey,
                 aws_secret_access_key=secretkey,
                 region_name=s3region,
@@ -533,7 +534,7 @@ class FOIFlowS3PresignedResponsePackage(Resource):
             s3client = boto3.client(
                 "s3",
                 config=Config(signature_version="s3v4"),
-                endpoint_url="https://{0}/".format(s3host),
+                endpoint_url=f"{s3_base_url(s3host)}/",
                 aws_access_key_id=accesskey,
                 aws_secret_access_key=secretkey,
                 region_name=s3region,
