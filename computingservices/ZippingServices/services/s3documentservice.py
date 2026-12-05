@@ -68,7 +68,7 @@ def uploadbytes(filename, filebytes, requestnumber, bcgovcode, s3credentials):
             aws_region=s3_region,
             aws_service=s3_service) 
 
-            s3uri = 'https://{0}/{1}/{2}/{3}'.format(s3_host,formsbucket, requestnumber, filename)        
+            s3uri = '{0}://{1}/{2}/{3}/{4}'.format(s3_scheme, s3_host,formsbucket, requestnumber, filename)        
             response = requests.put(s3uri, data=None, auth=auth)
             header = {
                     'X-Amz-Date': response.request.headers['x-amz-date'],

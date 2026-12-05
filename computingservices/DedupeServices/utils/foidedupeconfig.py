@@ -19,6 +19,8 @@ dedupe_db_user = os.getenv("DEDUPE_DB_USER")
 dedupe_db_password = os.getenv("DEDUPE_DB_PASSWORD")
 
 dedupe_s3_host = os.getenv("DEDUPE_S3_HOST")
+# Scheme for DEDUPE_S3_HOST URLs: https unless set (http for local object storage without TLS).
+dedupe_s3_scheme = os.getenv("DEDUPE_S3_SCHEME") or "https"
 dedupe_s3_region = os.getenv("DEDUPE_S3_REGION")
 dedupe_s3_service = os.getenv("DEDUPE_S3_SERVICE")
 dedupe_s3_env = os.getenv("DEDUPE_S3_ENV")

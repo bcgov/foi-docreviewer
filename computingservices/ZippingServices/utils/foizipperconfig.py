@@ -16,7 +16,8 @@ db_user = os.getenv('DB_USER')
 db_password = os.getenv('DB_PASSWORD')
 
 s3_host = os.getenv('S3_HOST')
-s3_host = os.getenv('S3_HOST')
+# Scheme for S3_HOST URLs: https unless set (http for local object storage without TLS).
+s3_scheme = os.getenv('S3_SCHEME') or 'https'
 s3_region = os.getenv('S3_REGION')
 s3_service = os.getenv('S3_SERVICE')
 s3_env = os.getenv('S3_ENV')

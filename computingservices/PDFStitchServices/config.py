@@ -21,6 +21,8 @@ pdfstitch_db_user = os.getenv('PDFSTITCH_DB_USER')
 pdfstitch_db_password = os.getenv('PDFSTITCH_DB_PASSWORD')
 
 pdfstitch_s3_host = os.getenv('PDFSTITCH_S3_HOST')
+# Scheme for PDFSTITCH_S3_HOST URLs: https unless set (http for local object storage without TLS).
+pdfstitch_s3_scheme = os.getenv('PDFSTITCH_S3_SCHEME') or 'https'
 pdfstitch_s3_region = os.getenv('PDFSTITCH_S3_REGION')
 pdfstitch_s3_service = os.getenv('PDFSTITCH_S3_SERVICE')
 pdfstitch_s3_env = os.getenv('PDFSTITCH_S3_ENV')

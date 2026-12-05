@@ -24,6 +24,7 @@ from utils import (
     getdedupeproducermessage,
     dedupe_s3_region,
     dedupe_s3_host,
+    dedupe_s3_scheme,
     dedupe_s3_service,
     dedupe_s3_env,
     request_management_api,
@@ -234,7 +235,7 @@ def _clearmetadata(response, pagecount, reader, s3_access_key_id,s3_secret_acces
             _log_document_processing_event(logging.ERROR, "document_processing_failed", "metadata_flattening", exc_info=True)
 
         client = boto3.client('s3',config=Config(signature_version='s3v4'),
-            endpoint_url='https://{0}/'.format(dedupe_s3_host),
+            endpoint_url='{0}://{1}/'.format(dedupe_s3_scheme, dedupe_s3_host),
             aws_access_key_id= s3_access_key_id,
             aws_secret_access_key= s3_secret_access_key,
             region_name= dedupe_s3_region

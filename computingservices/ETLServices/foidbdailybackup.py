@@ -27,6 +27,7 @@ if is_local_test:
 
     # --- S3 Configuration ---
     S3_HOST = env.get("S3_HOST")
+    S3_SCHEME = env.get("S3_SCHEME") or "https"
     S3_REGION = env.get("S3_REGION")
     S3_ACCESS_KEY = env.get("S3_ACCESS_KEY")
     S3_SECRET_KEY = env.get("S3_SECRET_KEY")
@@ -47,6 +48,7 @@ else:
 
     # --- S3 Configuration ---
     S3_HOST = os.environ.get("S3_HOST")
+    S3_SCHEME = os.environ.get("S3_SCHEME") or "https"
     S3_REGION = os.environ.get("S3_REGION")
     S3_ACCESS_KEY = os.environ.get("S3_ACCESS_KEY")
     S3_SECRET_KEY = os.environ.get("S3_SECRET_KEY")
@@ -69,7 +71,7 @@ def export_db(conn, db_name):
         s3_client = boto3.client(
             "s3",
             config=Config(signature_version="s3"),
-            endpoint_url=f"https://{S3_HOST}/",
+            endpoint_url=f"{S3_SCHEME}://{S3_HOST}/",
             aws_access_key_id=S3_ACCESS_KEY,
             aws_secret_access_key=S3_SECRET_KEY,
             region_name=S3_REGION,

@@ -5,7 +5,7 @@ import psycopg2
 import requests
 from aws_requests_auth.aws_auth import AWSRequestsAuth
 from utils import gets3credentialsobject
-from config import pdfstitch_s3_region,pdfstitch_s3_host,pdfstitch_s3_service,pdfstitch_s3_env, pdfstitch_failureattempt
+from config import pdfstitch_s3_region,pdfstitch_s3_host,pdfstitch_s3_scheme,pdfstitch_s3_service,pdfstitch_s3_env, pdfstitch_failureattempt
 import logging
 
 def getcredentialsbybcgovcode(bcgovcode):
@@ -67,7 +67,7 @@ def uploadbytes(filename, filebytes, requestnumber, bcgovcode, s3credentials):
             aws_region=pdfstitch_s3_region,
             aws_service=pdfstitch_s3_service) 
 
-            s3uri = 'https://{0}/{1}/{2}/{3}'.format(pdfstitch_s3_host,formsbucket, requestnumber, filename)        
+            s3uri = '{0}://{1}/{2}/{3}/{4}'.format(pdfstitch_s3_scheme, pdfstitch_s3_host,formsbucket, requestnumber, filename)        
             response = requests.put(s3uri, data=None, auth=auth)
             header = {
                     'X-Amz-Date': response.request.headers['x-amz-date'],
