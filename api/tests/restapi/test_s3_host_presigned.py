@@ -1,4 +1,4 @@
-"""The presigned URL endpoint builds its S3 endpoint from OSS_S3_SCHEME."""
+"""The presigned URL endpoint builds its S3 endpoint from OSS_S3_HOST, which may carry a scheme."""
 
 import json
 
@@ -40,21 +40,19 @@ def s3clients(monkeypatch):
         return Client()
 
     monkeypatch.setattr(foiflowmasterdata.boto3, "client", client)
-    monkeypatch.setattr(foiflowmasterdata, "s3host", "storage:8333")
     return clients
 
 
 @pytest.mark.parametrize(
-    "scheme, expected",
-    [(None, "https://storage:8333/"), ("http", "http://storage:8333/")],
+    "value, expected",
+    [("storage:8333", "https://storage:8333/"), ("http://storage:8334", "http://storage:8334/")],
 )
-def test_presigned_endpoint_uses_scheme(
-    app, storage_record, s3clients, identity, monkeypatch, scheme, expected
+def test_presigned_endpoint_uses_host_scheme(
+    app, storage_record, s3clients, identity, monkeypatch, value, expected
 ):
-    if scheme is None:
-        monkeypatch.delenv("OSS_S3_SCHEME", raising=False)
-    else:
-        monkeypatch.setenv("OSS_S3_SCHEME", scheme)
+    baseurl, host = foiflowmasterdata.split_s3_host(value)
+    monkeypatch.setattr(foiflowmasterdata, "s3baseurl", baseurl)
+    monkeypatch.setattr(foiflowmasterdata, "s3host", host)
 
     response = app.test_client().get(
         "/api/foiflow/oss/presigned/910001",

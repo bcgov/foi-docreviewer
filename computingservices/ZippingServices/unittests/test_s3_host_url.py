@@ -1,4 +1,4 @@
-"""PDFSTITCH_S3_SCHEME selects the upload URL scheme, defaults to https and leaves the signed host unchanged."""
+"""S3_HOST may carry a scheme: upload URLs use it (https without one) and signing keeps the bare host."""
 
 import importlib.util
 import sys
@@ -23,26 +23,18 @@ def load(name, path):
 def uploads(monkeypatch):
     """Load s3documentservice against the real config, without the database or Redis helpers."""
 
-    def setup(scheme):
+    def setup(value):
         monkeypatch.setattr(dotenv, "load_dotenv", lambda *args, **kwargs: None)
-        monkeypatch.setenv("PDFSTITCH_S3_HOST", "storage:8333")
-        monkeypatch.setenv("PDFSTITCH_S3_ENV", "dev")
-        if scheme is None:
-            monkeypatch.delenv("PDFSTITCH_S3_SCHEME", raising=False)
-        else:
-            monkeypatch.setenv("PDFSTITCH_S3_SCHEME", scheme)
+        monkeypatch.setenv("S3_HOST", value)
+        monkeypatch.setenv("S3_ENV", "dev")
         utils = ModuleType("utils")
-        utils.gets3credentialsobject = None
-        services = ModuleType("services")
-        services.__path__ = []
-        services.getdbconnection = services.gets3credentialsobject = None
+        utils.gets3credentialsobject = utils.getdbconnection = None
         monkeypatch.setitem(sys.modules, "utils", utils)
-        monkeypatch.setitem(sys.modules, "services", services)
-        monkeypatch.delitem(sys.modules, "config", raising=False)
-        load("config", ROOT / "config.py")
-        service = load("services.s3documentservice", ROOT / "services" / "s3documentservice.py")
-        monkeypatch.delitem(sys.modules, "services.s3documentservice")
-        monkeypatch.delitem(sys.modules, "config")
+        monkeypatch.delitem(sys.modules, "utils.foizipperconfig", raising=False)
+        load("utils.foizipperconfig", ROOT / "utils" / "foizipperconfig.py")
+        service = load("zipping_s3documentservice_under_test", ROOT / "services" / "s3documentservice.py")
+        monkeypatch.delitem(sys.modules, "zipping_s3documentservice_under_test")
+        monkeypatch.delitem(sys.modules, "utils.foizipperconfig")
 
         calls = []
         signed = SimpleNamespace(request=SimpleNamespace(headers={"x-amz-date": "date", "Authorization": "auth"}))
@@ -58,16 +50,21 @@ def uploads(monkeypatch):
 
 
 @pytest.mark.parametrize(
-    "scheme, expected",
-    [(None, "https"), ("", "https"), ("https", "https"), ("http", "http")],
+    "value, baseurl, host",
+    [
+        ("storage:8333", "https://storage:8333", "storage:8333"),
+        ("https://storage:8333", "https://storage:8333", "storage:8333"),
+        ("http://storage:8334", "http://storage:8334", "storage:8334"),
+        ("http://storage:8334/", "http://storage:8334", "storage:8334"),
+    ],
 )
-def test_uploadbytes_uses_scheme_and_signs_bare_host(uploads, scheme, expected):
-    service, calls = uploads(scheme)
+def test_uploadbytes_uses_host_scheme_and_signs_bare_host(uploads, value, baseurl, host):
+    service, calls = uploads(value)
     credentials = SimpleNamespace(s3accesskey="key", s3secretkey="secret")
 
     result = service.uploadbytes("file.zip", b"zip", "EDU-2026-1", "EDU", credentials)
 
-    url = f"{expected}://storage:8333/edu-dev-e/EDU-2026-1/file.zip"
+    url = f"{baseurl}/edu-dev-e/EDU-2026-1/file.zip"
     assert result == {"success": True, "filename": "file.zip", "documentpath": url}
     assert [call[0] for call in calls] == [url, url]
-    assert calls[0][1]["auth"].aws_host == "storage:8333"
+    assert calls[0][1]["auth"].aws_host == host

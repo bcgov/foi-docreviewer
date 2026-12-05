@@ -37,7 +37,7 @@ from botocore.config import Config
 from reviewer_api.services.radactionservice import redactionservice
 from reviewer_api.services.documentservice import documentservice
 from reviewer_api.utils.constants import FILE_CONVERSION_FILE_TYPES
-from reviewer_api.utils.s3 import s3_base_url
+from reviewer_api.utils.s3 import split_s3_host
 
 import requests
 import logging
@@ -49,7 +49,7 @@ API = Namespace(
 TRACER = Tracer.get_instance()
 CUSTOM_KEYERROR_MESSAGE = "Key error has occured: "
 
-s3host = os.getenv("OSS_S3_HOST")
+s3baseurl, s3host = split_s3_host(os.getenv("OSS_S3_HOST"))
 s3region = os.getenv("OSS_S3_REGION")
 webviewerlicense = os.getenv("PDFTRON_WEBVIEWER_LICENSE")
 
@@ -133,7 +133,7 @@ class FOIFlowS3Presigned(Resource):
             s3client = boto3.client(
                 "s3",
                 config=Config(signature_version="s3v4"),
-                endpoint_url=f"{s3_base_url(s3host)}/",
+                endpoint_url=f"{s3baseurl}/",
                 aws_access_key_id=accesskey,
                 aws_secret_access_key=secretkey,
                 region_name=s3region,
@@ -216,7 +216,7 @@ class FOIFlowS3PresignedList(Resource):
             s3client = boto3.client(
                 "s3",
                 config=Config(signature_version="s3v4"),
-                endpoint_url=f"{s3_base_url(s3host)}/",
+                endpoint_url=f"{s3baseurl}/",
                 aws_access_key_id=accesskey,
                 aws_secret_access_key=secretkey,
                 region_name=s3region,
@@ -331,7 +331,7 @@ class FOIFlowS3PresignedRedline(Resource):
             s3client = boto3.client(
                 "s3",
                 config=Config(signature_version="s3v4"),
-                endpoint_url=f"{s3_base_url(s3host)}/",
+                endpoint_url=f"{s3baseurl}/",
                 aws_access_key_id=accesskey,
                 aws_secret_access_key=secretkey,
                 region_name=s3region,
@@ -534,7 +534,7 @@ class FOIFlowS3PresignedResponsePackage(Resource):
             s3client = boto3.client(
                 "s3",
                 config=Config(signature_version="s3v4"),
-                endpoint_url=f"{s3_base_url(s3host)}/",
+                endpoint_url=f"{s3baseurl}/",
                 aws_access_key_id=accesskey,
                 aws_secret_access_key=secretkey,
                 region_name=s3region,
