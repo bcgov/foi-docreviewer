@@ -11,3 +11,4 @@ tests/test_upgrade_result_comparison.py
 tests/services/test_python_upgrade_peer_contracts.py
 tests/restapi/test_python_upgrade_contracts.py
 tests/test_baseline_preparation.py
+tests/restapi/test_s3_host_presigned.py
