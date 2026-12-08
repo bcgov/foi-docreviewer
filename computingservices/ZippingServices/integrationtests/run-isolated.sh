@@ -18,7 +18,8 @@ openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=s3 \
   -addext subjectAltName=DNS:s3 -keyout "$scratch/certs/private.key" \
   -out "$scratch/certs/public.crt" >/dev/null 2>&1
 chmod 755 "$scratch" "$scratch/certs"
-chmod 644 "$scratch/certs/public.crt"
+# SeaweedFS runs as a different UID in CI and needs to read the disposable key.
+chmod 644 "$scratch/certs/public.crt" "$scratch/certs/private.key"
 docker network create "$token" >/dev/null
 docker run -d --name "$token-redis" --network "$token" --network-alias redis \
   redis:7-alpine >/dev/null
