@@ -9,7 +9,10 @@ ENV PYTHONUNBUFFERED=1
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates curl gcc libpq-dev netbase wget \
     && rm -rf /var/lib/apt/lists/*
-RUN useradd --create-home --shell /bin/bash app_user
+# Debian trixie useradd defaults HOME_MODE to 0700; OpenShift runs as an arbitrary
+# UID that must still read the app files, so keep the bookworm-era 0755.
+RUN useradd --create-home --shell /bin/bash app_user \
+    && chmod 0755 /home/app_user
 WORKDIR /home/app_user
 COPY requirements.txt ./
 RUN python -m pip install --no-cache-dir -r requirements.txt
