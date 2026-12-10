@@ -116,6 +116,8 @@ const Redlining = React.forwardRef(
       isAnnotationsLoading,
       setIsAnnotationsLoading,
       setAreAnnotationsRendered,
+      setAnnotationsLoadFailed,
+      annotationsLoadFailed,
     },
     ref,
   ) => {
@@ -173,7 +175,6 @@ const Redlining = React.forwardRef(
     const [editRedacts, setEditRedacts] = useState(null);
     const [multiSelectFooter, setMultiSelectFooter] = useState(null);
     const [enableMultiSelect, setEnableMultiSelect] = useState(false);
-    const [errorMessage, setErrorMessage] = useState(null);
 
     const [pdftronDocObjects, setpdftronDocObjects] = useState([]);
     const [stichedfiles, setstichedfiles] = useState([]);
@@ -1332,22 +1333,10 @@ const Redlining = React.forwardRef(
                     setIsAnnotationsLoading(false);
                   }
                 } catch (error) {
-                  console.log("Error:", error);
-                  setErrorMessage(
-                    "Error occurred while applying annotations, please refresh browser and try again",
-                  );
-                  setIsAnnotationsLoading(false);
+                  failAnnotationLoad(error);
                 }
               },
-              (error) => {
-                console.log("Error:", error);
-                setErrorMessage(
-                  error?.response?.message ||
-                    error?.message ||
-                    "Error occurred while fetching redaction details, please refresh browser and try again",
-                );
-                setIsAnnotationsLoading(false);
-              },
+              (error) => failAnnotationLoad(error),
               currentLayer.name.toLowerCase()
             );
             fetchPageFlag(
@@ -2215,8 +2204,9 @@ const Redlining = React.forwardRef(
     };
 
     const applyAnnotationsFunc = async () => {
+      if (!fetchAnnotResponse) return;
       let domParser = new DOMParser();
-      if (fetchAnnotResponse) {
+      try {
         await assignAnnotationsPagination(
           pageMappedDocs,
           fetchAnnotResponse["data"],
@@ -2230,11 +2220,30 @@ const Redlining = React.forwardRef(
             meta["next_num"],
             meta["pages"],
           );
-        } else {
-          setIsAnnotationsLoading(false);
         }
+        setIsAnnotationsLoading(false);
+      } catch (error) {
+        failAnnotationLoad(error);
       }
     };
+
+    // Any annotation load failure keeps the viewer locked (Home.js shows a Reload panel): with redactions missing,
+    // edits would save wrong page flags and a response package would be created under-redacted.
+    const failAnnotationLoad = (error) => {
+      console.error("Error loading annotations:", error);
+      setAnnotationsLoadFailed(true);
+      setIsAnnotationsLoading(false);
+    };
+
+    // Home's inert covers the viewer iframe element but not the document inside it: focus already in the viewer,
+    // or Apryse hotkeys, would still reach its toolbar ("Create Response PDF") and the annotation tools. A failure
+    // can come before WebViewer has loaded, so this runs again once its document exists.
+    useEffect(() => {
+      if (!annotationsLoadFailed) return;
+      docInstance?.Core?.annotationManager?.enableReadOnlyMode();
+      iframeDocument?.activeElement?.blur?.();
+      if (iframeDocument?.body) iframeDocument.body.inert = true;
+    }, [annotationsLoadFailed, docInstance, iframeDocument]);
 
     const fetchandApplyAnnotations = async (
       mappedDocs,
@@ -2262,13 +2271,7 @@ const Redlining = React.forwardRef(
                 reject(error);
               }
             },
-            (error) => {
-              console.log("Error:", error);
-              setErrorMessage(
-                "Error occurred while fetching redaction details, please refresh browser and try again",
-              );
-              reject(error);
-            },
+            (error) => reject(error),
             currentLayer.name.toLowerCase()
           );
         });
@@ -2278,19 +2281,9 @@ const Redlining = React.forwardRef(
         await Promise.all(fetchPromises);
         setIsAnnotationsLoading(false);
       } catch (err) {
-        console.error("Error:", err);
-        setErrorMessage(
-          "Error in fetching and applying all annotations, please refresh browser and try again",
-        );
-        setIsAnnotationsLoading(false);
+        failAnnotationLoad(err);
       }
     };
-
-    useEffect(() => {
-      if (errorMessage) {
-        errorToast(errorMessage);
-      }
-    }, [errorMessage]);
 
     const assignAnnotationsPagination = async (
       pageMappedDocs,
@@ -3478,6 +3471,14 @@ const Redlining = React.forwardRef(
     };
 
     const saveDoc = () => {
+      // Every package is built from the redactions loaded in the viewer: never build one from a partial set.
+      if (annotationsLoadFailed || isAnnotationsLoading || !isStitchingLoaded) {
+        setRedlineModalOpen(false);
+        errorToast(
+          "Redactions did not load completely. Reload the page before creating a package.",
+        );
+        return;
+      }
       setIsOverride(false);
       setOutstandingBalanceModal(false);
       setRedlineModalOpen(false);
