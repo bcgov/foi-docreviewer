@@ -287,9 +287,14 @@ function Home() {
     setWarningModalOpen(false);
   };
 
+  // Locked until every annotation is loaded and rendered, or for good after a load failure (until a reload).
+  // The overlay only blocks the mouse; inert also blocks focus and the keyboard, including inside the viewer
+  // iframe, so nobody can edit or create a package from a partial set of redactions.
+  const isLocked = annotationsLoadFailed || !isStitchingLoaded || isAnnotationsLoading || !areAnnotationsRendered;
+
   return (
     <div className="App">
-      <Grid container>
+      <Grid container inert={isLocked ? "" : undefined}>
         <Grid item xs={3} style={{ maxWidth: "350px" }}>
           {
             files.length > 0 && (
@@ -330,6 +335,7 @@ function Home() {
                   setIsAnnotationsLoading={setIsAnnotationsLoading}
                   setAreAnnotationsRendered={setAreAnnotationsRendered}
                   setAnnotationsLoadFailed={setAnnotationsLoadFailed}
+                  annotationsLoadFailed={annotationsLoadFailed}
                   incompatibleFiles={incompatibleFiles}
                   setWarningModalOpen={setWarningModalOpen}
                   scrollLeftPanel={scrollLeftPanel}
@@ -345,27 +351,27 @@ function Home() {
               )
             // : <div>Loading</div>
           }
-          {(annotationsLoadFailed || !isStitchingLoaded || isAnnotationsLoading || !areAnnotationsRendered) && (
-            <div className="merging-overlay">
-              {annotationsLoadFailed ? (
-                <div className="annotations-load-failed" role="alert">
-                  <p>
-                    Redactions did not load completely. To make sure no redaction is missed, the document stays
-                    locked until you reload the page.
-                  </p>
-                  <Button variant="contained" onClick={() => window.location.reload()}>
-                    Reload
-                  </Button>
-                </div>
-              ) : (
-                <div>
-                  <DocumentLoader />
-                </div>
-              )}
-            </div>
-          )}
         </Grid>
       </Grid>
+      {isLocked && (
+        <div className="merging-overlay">
+          {annotationsLoadFailed ? (
+            <div className="annotations-load-failed" role="alert">
+              <p>
+                Redactions did not load completely. To make sure no redaction is missed, the document stays
+                locked until you reload the page.
+              </p>
+              <Button variant="contained" onClick={() => window.location.reload()}>
+                Reload
+              </Button>
+            </div>
+          ) : (
+            <div>
+              <DocumentLoader />
+            </div>
+          )}
+        </div>
+      )}
       <ReactModal
         initWidth={800}
         initHeight={300}
