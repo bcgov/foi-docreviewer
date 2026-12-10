@@ -77,17 +77,11 @@ export const saveRotateDocumentPage = (
     });
 };
 
-export const fetchAnnotationsByPagination = (
-  ministryrequestid: number,
-  activepage: number,
-  size: number,
+const fetchAnnotationsFromUrl = (
+  apiUrlGet: string,
   callback: any,
   errorCallback: any,
-  redactionlayer: string = "redline",
 ) => {
-
-  let apiUrlGet: string = `${API.DOCREVIEWER_ANNOTATION}/${ministryrequestid}/${redactionlayer}/${activepage}/${size}`
-
   httpGETBigRequest(apiUrlGet, {}, UserService.getToken())
     .then((res: any) => {
       if (res.data || res.data === "") {
@@ -107,6 +101,20 @@ export const fetchAnnotationsByPagination = (
     });
 };
 
+export const fetchAnnotationsByPagination = (
+  ministryrequestid: number,
+  activepage: number,
+  size: number,
+  callback: any,
+  errorCallback: any,
+  redactionlayer: string = "redline",
+) => {
+
+  let apiUrlGet: string = `${API.DOCREVIEWER_ANNOTATION}/${ministryrequestid}/${redactionlayer}/${activepage}/${size}`
+
+  fetchAnnotationsFromUrl(apiUrlGet, callback, errorCallback);
+};
+
 export const fetchDocumentAnnotations = (
   ministryrequestid: number,
   redactionlayer: string,
@@ -116,23 +124,7 @@ export const fetchDocumentAnnotations = (
 ) => {
   let apiUrlGet: string = `${API.DOCREVIEWER_ANNOTATION}/${ministryrequestid}/${redactionlayer}/document/${documentid}`
 
-  httpGETBigRequest(apiUrlGet, {}, UserService.getToken())
-    .then((res: any) => {
-      if (res.data || res.data === "") {
-        callback(res.data);
-      } else {
-        throw new Error();
-      }
-    })
-    .catch((error: any) => {
-      errorCallback({
-        message: "Error in fetching annotations for a document",
-        url: apiUrlGet,
-        status: error?.response?.status,
-        response: error?.response?.data,
-        error,
-      });
-    });
+  fetchAnnotationsFromUrl(apiUrlGet, callback, errorCallback);
 };
 export const fetchAnnotationsInfo = (
   ministryrequestid: number,
