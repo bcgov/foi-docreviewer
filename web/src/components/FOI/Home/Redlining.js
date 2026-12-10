@@ -1342,8 +1342,7 @@ const Redlining = React.forwardRef(
               (error) => {
                 console.log("Error:", error);
                 setErrorMessage(
-                  error?.response?.message ||
-                    error?.message ||
+                  error?.message ||
                     "Error occurred while fetching redaction details, please refresh browser and try again",
                 );
                 setIsAnnotationsLoading(false);
@@ -2215,8 +2214,9 @@ const Redlining = React.forwardRef(
     };
 
     const applyAnnotationsFunc = async () => {
+      if (!fetchAnnotResponse) return;
       let domParser = new DOMParser();
-      if (fetchAnnotResponse) {
+      try {
         await assignAnnotationsPagination(
           pageMappedDocs,
           fetchAnnotResponse["data"],
@@ -2230,9 +2230,14 @@ const Redlining = React.forwardRef(
             meta["next_num"],
             meta["pages"],
           );
-        } else {
-          setIsAnnotationsLoading(false);
         }
+      } catch (error) {
+        console.error("Error:", error);
+        setErrorMessage(
+          "Error occurred while applying annotations, please refresh browser and try again",
+        );
+      } finally {
+        setIsAnnotationsLoading(false);
       }
     };
 
