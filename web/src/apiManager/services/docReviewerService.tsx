@@ -49,6 +49,7 @@ export const fetchDocuments = (
     })
     .catch((error: any) => {
       console.log(error);
+      // errorToast("Error retrieving documents. Please refresh and try again.", "fetch-documents-error");
       errorCallback("Error in fetching documents for a request");
     });
 };
@@ -73,6 +74,7 @@ export const saveRotateDocumentPage = (
       }
     })
     .catch((error: any) => {
+      // errorToast("Error saving rotated page. Please refresh and try again.", "rotate-page-error");
       errorCallback("Error in saving rotated page");
     });
 };
@@ -91,6 +93,7 @@ const fetchAnnotationsFromUrl = (
       }
     })
     .catch((error: any) => {
+      // errorToast("Error retrieving annotations. Please refresh and try again.", "fetch-annotations-error");
       errorCallback({
         message: "Error in fetching annotations for a document",
         url: apiUrlGet,
@@ -143,6 +146,7 @@ export const fetchAnnotationsInfo = (
       }
     })
     .catch((error: any) => {
+      // errorToast("Error retrieving annotation information. Please refresh and try again.", "fetch-annotations-info-error");
       errorCallback("Error in fetching annotations for a document");
     });
 };
@@ -198,7 +202,7 @@ export const saveAnnotation = (
 };
 
 const ANNOTATION_SAVE_ERROR =
-  "Your last change was not saved. Reload the document and redo it.";
+  "Error saving annotation(s). Please refresh and try again.";
 
 export const deleteAnnotation = (
   requestid: string,
@@ -219,7 +223,7 @@ export const deleteAnnotation = (
       }
     })
     .catch((error: any) => {
-      errorToast("Error in deleting annotations", "annotation-delete-error");
+      errorToast("Error deleting annotation(s). Please refresh and try again.", "annotation-delete-error");
       errorCallback("Error in deleting annotations");
     });
 };
@@ -242,7 +246,7 @@ export const createOipcLayer = (
       }
     })
     .catch((error: any) => {
-      errorToast("Error while copying annotations to OIPC layer", "oipc-copy-error");
+      errorToast("Error creating OIPC layer. Please refresh and try again.", "oipc-copy-error");
       if (errorCallback) {
         errorCallback("Error while copying annotations to OIPC layer");
       } else {
@@ -343,7 +347,7 @@ export const savePageFlag = (
       }
     })
     .catch((error: any) => {
-      errorToast("Error in saving page flag", "page-flag-save-error");
+      errorToast("Error saving page flag(s). Please refresh and try again.", "page-flag-save-error");
       errorCallback("Error in saving an page flag");
     });
 };
@@ -503,7 +507,7 @@ export const deleteDocumentPages = (
       }
     })
     .catch((error: any) => {
-      errorToast("Error in deleting document pages", "page-delete-error");
+      errorToast("Error deleting page(s). Please refresh and try again.", "page-delete-error");
       errorCallback("Error in deleting document pages");
     });
 };
@@ -578,7 +582,7 @@ export const editPersonalAttributes = (
       }
     })
     .catch((error: any) => {
-      errorToast("Error in editing personal attributes", "personal-attributes-error");
+      errorToast("Error updating record tagging. Please refresh and try again.", "personal-attributes-error");
       errorCallback("Error in editing personal attributes");
     });
 };
