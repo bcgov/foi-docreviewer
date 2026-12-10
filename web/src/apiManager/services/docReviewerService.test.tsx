@@ -181,3 +181,62 @@ describe("error toasts", () => {
     expect(errorToast).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("fetchAnnotationsByPagination", () => {
+  const { fetchAnnotationsByPagination } = require("./docReviewerService");
+  const pageUrl = "http://docreviewer/api/annotation/51081/redline/2/500";
+  const flush = async () => {
+    for (let i = 0; i < 5; i++) await Promise.resolve();
+  };
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    const userServiceModule = require("../../services/UserService");
+    userServiceModule.default.getToken.mockReturnValue("token-123");
+  });
+
+  it("requests the page for the layer and passes the data to the callback", async () => {
+    const page = { data: { 42: ["<redact />"] }, meta: { has_next: false } };
+    mockedHttpGETBigRequest.mockResolvedValueOnce({ data: page } as any);
+    const callback = jest.fn();
+    const errorCallback = jest.fn();
+
+    fetchAnnotationsByPagination(51081, 2, 500, callback, errorCallback, "redline");
+    await flush();
+
+    expect(mockedHttpGETBigRequest).toHaveBeenCalledWith(pageUrl, {}, "token-123");
+    expect(callback).toHaveBeenCalledWith(page);
+    expect(errorCallback).not.toHaveBeenCalled();
+  });
+
+  it("calls errorCallback with structured details when the page request fails", async () => {
+    const requestError = { response: { status: 500, data: { message: "boom" } } };
+    mockedHttpGETBigRequest.mockRejectedValueOnce(requestError);
+    const callback = jest.fn();
+    const errorCallback = jest.fn();
+
+    fetchAnnotationsByPagination(51081, 2, 500, callback, errorCallback, "redline");
+    await flush();
+
+    expect(callback).not.toHaveBeenCalled();
+    expect(errorCallback).toHaveBeenCalledWith({
+      message: "Error in fetching annotations for a document",
+      url: pageUrl,
+      status: 500,
+      response: { message: "boom" },
+      error: requestError,
+    });
+  });
+
+  it("treats a response without data as an error", async () => {
+    mockedHttpGETBigRequest.mockResolvedValueOnce({ data: undefined } as any);
+    const callback = jest.fn();
+    const errorCallback = jest.fn();
+
+    fetchAnnotationsByPagination(51081, 2, 500, callback, errorCallback, "redline");
+    await flush();
+
+    expect(callback).not.toHaveBeenCalled();
+    expect(errorCallback).toHaveBeenCalledWith(expect.objectContaining({ url: pageUrl, status: undefined }));
+  });
+});
