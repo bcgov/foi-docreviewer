@@ -289,6 +289,8 @@ function Home() {
   // Locked until every annotation is loaded and rendered, or for good after a load failure (until a reload).
   // The overlay only blocks the mouse; inert also blocks focus and the keyboard, including inside the viewer
   // iframe, so nobody can edit or create a package from a partial set of redactions.
+  // inert is set as "" because React 18 drops boolean values for attributes it doesn't know (inert={true} renders
+  // nothing). React 19 supports inert and treats "" as false: change it to inert={isLocked} when upgrading.
   const isLocked = annotationsLoadFailed || !isStitchingLoaded || isAnnotationsLoading || !areAnnotationsRendered;
 
   return (
