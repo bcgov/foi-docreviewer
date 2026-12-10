@@ -23,6 +23,7 @@ import DialogContentText from "@mui/material/DialogContentText";
 import DialogTitle from "@mui/material/DialogTitle";
 import CloseIcon from "@mui/icons-material/Close";
 import IconButton from "@mui/material/IconButton";
+import Button from "@mui/material/Button";
 
 function Home() {
   const user = useAppSelector((state) => state.user.userDetail);
@@ -49,6 +50,7 @@ function Home() {
   const [outstandingBalance, setOutstandingBalance]= useState(0);
   const [isAnnotationsLoading, setIsAnnotationsLoading] = useState(true);
   const [areAnnotationsRendered, setAreAnnotationsRendered] = useState(false);
+  const [annotationsLoadFailed, setAnnotationsLoadFailed] = useState(false);
 
   const redliningRef = useRef();
   const selectorRef = useRef();
@@ -327,6 +329,7 @@ function Home() {
                   isStitchingLoaded={isStitchingLoaded}
                   setIsAnnotationsLoading={setIsAnnotationsLoading}
                   setAreAnnotationsRendered={setAreAnnotationsRendered}
+                  setAnnotationsLoadFailed={setAnnotationsLoadFailed}
                   incompatibleFiles={incompatibleFiles}
                   setWarningModalOpen={setWarningModalOpen}
                   scrollLeftPanel={scrollLeftPanel}
@@ -342,11 +345,23 @@ function Home() {
               )
             // : <div>Loading</div>
           }
-          {(!isStitchingLoaded || isAnnotationsLoading || !areAnnotationsRendered) && (
+          {(annotationsLoadFailed || !isStitchingLoaded || isAnnotationsLoading || !areAnnotationsRendered) && (
             <div className="merging-overlay">
-              <div>
-                <DocumentLoader />
-              </div>
+              {annotationsLoadFailed ? (
+                <div className="annotations-load-failed" role="alert">
+                  <p>
+                    Redactions did not load completely. To make sure no redaction is missed, the document stays
+                    locked until you reload the page.
+                  </p>
+                  <Button variant="contained" onClick={() => window.location.reload()}>
+                    Reload
+                  </Button>
+                </div>
+              ) : (
+                <div>
+                  <DocumentLoader />
+                </div>
+              )}
             </div>
           )}
         </Grid>

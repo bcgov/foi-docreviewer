@@ -221,6 +221,19 @@ li.modal-message-list-item {
   align-items: center;
 }
 
+.annotations-load-failed {
+  max-width: 480px;
+  padding: 24px 32px;
+  background-color: #fff;
+  border: 1px solid #d8292f;
+  border-radius: 4px;
+  text-align: center;
+
+  p {
+    margin-bottom: 16px;
+  }
+}
+
 .merging-loader {
   background-color: #fff;
   padding: 10px 20px;
