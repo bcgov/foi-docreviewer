@@ -23,7 +23,6 @@ import DialogContentText from "@mui/material/DialogContentText";
 import DialogTitle from "@mui/material/DialogTitle";
 import CloseIcon from "@mui/icons-material/Close";
 import IconButton from "@mui/material/IconButton";
-import Button from "@mui/material/Button";
 
 function Home() {
   const user = useAppSelector((state) => state.user.userDetail);
@@ -357,13 +356,16 @@ function Home() {
         <div className="merging-overlay">
           {annotationsLoadFailed ? (
             <div className="annotations-load-failed" role="alert">
-              <p>
+              <h2 className="state-change-header">Unable to load redactions</h2>
+              <span className="confirmation-message">
                 Redactions did not load completely. To make sure no redaction is missed, the document stays
                 locked until you reload the page.
-              </p>
-              <Button variant="contained" onClick={() => window.location.reload()}>
-                Reload
-              </Button>
+              </span>
+              <div className="annotations-load-failed-actions">
+                <button className="btn-bottom btn-save" onClick={() => window.location.reload()}>
+                  Reload
+                </button>
+              </div>
             </div>
           ) : (
             <div>
@@ -378,6 +380,7 @@ function Home() {
         minWidth={600}
         minHeight={250}
         className={"state-change-dialog"}
+        onRequestClose={closeWarningMessage}
         isOpen={warningModalOpen}
       >
         <DialogTitle disabletypography="true" id="state-change-dialog-title">
