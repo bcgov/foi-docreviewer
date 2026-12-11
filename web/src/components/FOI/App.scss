@@ -221,6 +221,26 @@ li.modal-message-list-item {
   align-items: center;
 }
 
+// Load-failure panel inside .merging-overlay: styled like the app's state-change dialogs (title, message,
+// btn-save action), but not a ReactModal, so it cannot be dragged, closed or dismissed with Escape.
+.annotations-load-failed {
+  width: 600px;
+  padding: 30px;
+  background-color: #fff;
+  box-shadow: 0 11px 15px -7px rgba(0, 0, 0, 0.2), 0 24px 38px 3px rgba(0, 0, 0, 0.14);
+  text-align: left;
+
+  .state-change-header {
+    margin-bottom: 16px;
+  }
+}
+
+.annotations-load-failed-actions {
+  display: flex;
+  justify-content: center;
+  margin-top: 30px;
+}
+
 .merging-loader {
   background-color: #fff;
   padding: 10px 20px;

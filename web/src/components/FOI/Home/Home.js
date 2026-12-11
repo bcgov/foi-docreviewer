@@ -49,6 +49,7 @@ function Home() {
   const [outstandingBalance, setOutstandingBalance]= useState(0);
   const [isAnnotationsLoading, setIsAnnotationsLoading] = useState(true);
   const [areAnnotationsRendered, setAreAnnotationsRendered] = useState(false);
+  const [annotationsLoadFailed, setAnnotationsLoadFailed] = useState(false);
 
   const redliningRef = useRef();
   const selectorRef = useRef();
@@ -285,9 +286,16 @@ function Home() {
     setWarningModalOpen(false);
   };
 
+  // Locked until every annotation is loaded and rendered, or for good after a load failure (until a reload).
+  // The overlay only blocks the mouse; inert also blocks focus and the keyboard, including inside the viewer
+  // iframe, so nobody can edit or create a package from a partial set of redactions.
+  // inert is set as "" because React 18 drops boolean values for attributes it doesn't know (inert={true} renders
+  // nothing). React 19 supports inert and treats "" as false: change it to inert={isLocked} when upgrading.
+  const isLocked = annotationsLoadFailed || !isStitchingLoaded || isAnnotationsLoading || !areAnnotationsRendered;
+
   return (
     <div className="App">
-      <Grid container>
+      <Grid container inert={isLocked ? "" : undefined}>
         <Grid item xs={3} style={{ maxWidth: "350px" }}>
           {
             files.length > 0 && (
@@ -327,6 +335,8 @@ function Home() {
                   isStitchingLoaded={isStitchingLoaded}
                   setIsAnnotationsLoading={setIsAnnotationsLoading}
                   setAreAnnotationsRendered={setAreAnnotationsRendered}
+                  setAnnotationsLoadFailed={setAnnotationsLoadFailed}
+                  annotationsLoadFailed={annotationsLoadFailed}
                   incompatibleFiles={incompatibleFiles}
                   setWarningModalOpen={setWarningModalOpen}
                   scrollLeftPanel={scrollLeftPanel}
@@ -342,21 +352,37 @@ function Home() {
               )
             // : <div>Loading</div>
           }
-          {(!isStitchingLoaded || isAnnotationsLoading || !areAnnotationsRendered) && (
-            <div className="merging-overlay">
-              <div>
-                <DocumentLoader />
-              </div>
-            </div>
-          )}
         </Grid>
       </Grid>
+      {isLocked && (
+        <div className="merging-overlay">
+          {annotationsLoadFailed ? (
+            <div className="annotations-load-failed" role="alert">
+              <h2 className="state-change-header">Unable to load redactions</h2>
+              <span className="confirmation-message">
+                Redactions did not load completely. To make sure no redaction is missed, the document stays
+                locked until you reload the page.
+              </span>
+              <div className="annotations-load-failed-actions">
+                <button className="btn-bottom btn-save" onClick={() => window.location.reload()}>
+                  Reload
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div>
+              <DocumentLoader />
+            </div>
+          )}
+        </div>
+      )}
       <ReactModal
         initWidth={800}
         initHeight={300}
         minWidth={600}
         minHeight={250}
         className={"state-change-dialog"}
+        onRequestClose={closeWarningMessage}
         isOpen={warningModalOpen}
       >
         <DialogTitle disabletypography="true" id="state-change-dialog-title">
